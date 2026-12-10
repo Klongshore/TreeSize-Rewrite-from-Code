@@ -22,10 +22,12 @@ public partial class MainWindow : Window
     private readonly IScanner _scanner = new WalkScanner();
     private readonly IVolumeProvider _volumes = new WindowsVolumeProvider();
     private readonly SingleScan _scans = new();
-    private readonly LaunchCoordinator _launch;
     private readonly DispatcherTimer _applyTimer;
     private readonly Stopwatch _scanStopwatch = new();
     private VolumePickerViewModel? _picker;
+
+    /// <summary>Null until launch has opened the Index folder, and for good if it couldn't: Scans then aren't saved.</summary>
+    private LaunchCoordinator? _launch;
 
     /// <summary>The Scan Root of the live Scan shown, saved as its Volume's Index once the Scan completes.</summary>
     private ScanRoot? _liveScanRoot;
@@ -36,7 +38,6 @@ public partial class MainWindow : Window
         Title = AppInfo.Name;
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
-        _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, _ => _scanner, TimeProvider.System);
         Loaded += MainWindow_Loaded;
     }
 
@@ -54,10 +55,15 @@ public partial class MainWindow : Window
         try
         {
             // Loading an Index and listing the Volumes read the disk: keep the window responsive meanwhile.
-            plan = await Task.Run(() => _launch.Plan(scanRootPath));
+            plan = await Task.Run(() =>
+            {
+                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, _ => _scanner, TimeProvider.System);
+                return _launch.Plan(scanRootPath);
+            });
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception)
         {
+            // No Index folder or no readable Index: launch as if there had never been one.
             plan = scanRootPath is null ? new LaunchPlan.ShowPicker() : new LaunchPlan.Scan(scanRootPath);
         }
 
@@ -66,8 +72,8 @@ public partial class MainWindow : Window
             case LaunchPlan.Scan scan:
                 StartScan(scan.ScanRootPath);
                 break;
-            case LaunchPlan.ShowIndex index:
-                ShowStale(index.ScanRoot, index.View);
+            case LaunchPlan.ShowIndex index when _launch is not null:
+                ShowStale(_launch, index.ScanRoot, index.View);
                 break;
             default:
                 ShowPicker();
@@ -76,13 +82,13 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Shows an Index's tree, marked Stale, while a background Scan of the same Scan Root builds the tree that replaces it.</summary>
-    private async void ShowStale(ScanRoot root, TreeViewModel view)
+    private async void ShowStale(LaunchCoordinator launch, ScanRoot root, TreeViewModel view)
     {
         var ct = _scans.Start();
         ShowTree(root);
         _liveScanRoot = null;
         DataContext = view;
-        await _launch.UpdateAsync(view, root, ct);
+        await launch.UpdateAsync(view, root, ct);
         if (!ct.IsCancellationRequested && view.ScrollToPath is { } path)
         {
             ScrollToTop(view, path);
@@ -246,7 +252,7 @@ public partial class MainWindow : Window
             _applyTimer.Stop();
             if (viewModel.Status == ScanStatus.Completed)
             {
-                if (_liveScanRoot is { } root)
+                if (_launch is not null && _liveScanRoot is { } root)
                 {
                     // Written on the UI thread: nothing may re-sort the tree while it is being saved.
                     _launch.SaveIfCompleted(viewModel, root);

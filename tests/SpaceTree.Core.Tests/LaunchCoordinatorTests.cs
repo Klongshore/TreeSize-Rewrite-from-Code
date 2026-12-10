@@ -159,6 +159,31 @@ public sealed class LaunchCoordinatorTests
     }
 
     [TestMethod]
+    public void given_volume_back_under_another_drive_letter_when_launched_then_the_stale_tree_shows_the_new_letter()
+    {
+        SaveIndex(UsbKey, @"E:\Photos", PhotosRecords());
+        _volumes.Setup(v => v.GetVolumes()).Returns([SystemDrive, UsbAtF]);
+
+        var plan = CreateCoordinator().Plan(scanRootArgument: null);
+
+        var view = Assert.IsInstanceOfType<LaunchPlan.ShowIndex>(plan).View;
+        Assert.AreEqual(@"F:\Photos", view.Rows[0].Name);
+        Assert.AreEqual(@"F:\Photos\a.jpg", view.Rows.Single(r => r.Name == "a.jpg").Item.FullPath);
+    }
+
+    [TestMethod]
+    public void given_index_saved_through_a_folder_mount_when_launched_then_its_path_is_kept()
+    {
+        // The Volume is mounted both as E:\ and in the folder C:\Mounts\Data\; the Index was saved through the folder.
+        SaveIndex(UsbKey, @"C:\Mounts\Data\Photos", PhotosRecords(@"C:\Mounts\Data\Photos"));
+        _volumes.Setup(v => v.GetVolumeFor(@"C:\Mounts\Data\Photos")).Returns(UsbAtE with { RootPath = @"C:\Mounts\Data\" });
+
+        var plan = CreateCoordinator().Plan(scanRootArgument: null);
+
+        Assert.AreEqual(@"C:\Mounts\Data\Photos", Assert.IsInstanceOfType<LaunchPlan.ShowIndex>(plan).ScanRoot.Path);
+    }
+
+    [TestMethod]
     public void given_index_unused_for_more_than_90_days_when_launched_then_it_is_deleted_and_picker_shown()
     {
         SaveIndex(UsbKey, @"E:\Photos", PhotosRecords());

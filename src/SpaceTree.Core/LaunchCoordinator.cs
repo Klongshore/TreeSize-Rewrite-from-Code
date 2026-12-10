@@ -16,6 +16,9 @@ public sealed class LaunchCoordinator
     private readonly Func<ScanRoot, IScanner> _scannerFor;
     private readonly TimeProvider _time;
 
+    /// <summary>Background and live Scans can finish together: one Index file is written at a time.</summary>
+    private readonly Lock _saveLock = new();
+
     /// <param name="scannerFor">The scanner to update a Stale view of a Scan Root with.</param>
     public LaunchCoordinator(IndexStore indexes, IVolumeProvider volumes, Func<ScanRoot, IScanner> scannerFor, TimeProvider time)
     {
@@ -48,9 +51,16 @@ public sealed class LaunchCoordinator
             return new LaunchPlan.ShowPicker();
         }
 
+        var scanRootPath = OnVolume(header.ScanRootPath, volume);
+        if (scanRootPath != header.ScanRootPath)
+        {
+            // Every FullPath in the Stale tree must point at where the Volume is now, not where it was.
+            tree.Root.Name = scanRootPath;
+        }
+
         var view = new TreeViewModel(tree);
         view.MarkStale(TimeZoneInfo.ConvertTime(new DateTimeOffset(header.ScannedAtUtc), _time.LocalTimeZone));
-        return new LaunchPlan.ShowIndex(new ScanRoot(OnVolume(header.ScanRootPath, volume), volume), view);
+        return new LaunchPlan.ShowIndex(new ScanRoot(scanRootPath, volume), view);
     }
 
     /// <summary>
@@ -89,7 +99,7 @@ public sealed class LaunchCoordinator
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(root);
-        return view is { Status: ScanStatus.Completed, Tree: { } tree, Outcome: { } outcome } && TrySave(tree, root, outcome);
+        return view is { Status: ScanStatus.Completed, Tree: { } tree, Outcome: { } outcome } && TrySave(tree, root, outcome, CancellationToken.None);
     }
 
     /// <returns>The completed Scan's tree, already saved; null when the Scan didn't complete.</returns>
@@ -103,17 +113,26 @@ public sealed class LaunchCoordinator
         }
 
         var tree = sink.Build();
-        TrySave(tree, root, outcome);
+        TrySave(tree, root, outcome, ct);
         return tree;
     }
 
-    private bool TrySave(ItemTree tree, ScanRoot root, ScanOutcome outcome)
+    /// <param name="ct">Once cancelled, the tree is no longer wanted (a newer Scan replaced it): nothing is saved.</param>
+    private bool TrySave(ItemTree tree, ScanRoot root, ScanOutcome outcome, CancellationToken ct)
     {
         try
         {
-            var header = new IndexHeader(root.Volume.IndexKey, root.Path, outcome.Kind, _time.GetUtcNow().UtcDateTime, outcome.Journal, 0);
-            _indexes.Save(tree, header);
-            return true;
+            lock (_saveLock)
+            {
+                if (ct.IsCancellationRequested)
+                {
+                    return false;
+                }
+
+                var header = new IndexHeader(root.Volume.IndexKey, root.Path, outcome.Kind, _time.GetUtcNow().UtcDateTime, outcome.Journal, 0);
+                _indexes.Save(tree, header);
+                return true;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -124,19 +143,34 @@ public sealed class LaunchCoordinator
 
     /// <summary>
     /// The Index's Scan Root path on the Volume as it is mounted now: a USB stick saved as "E:\Photos" and back as F:\
-    /// gives "F:\Photos". Paths not starting with a drive letter are kept as they are.
+    /// gives "F:\Photos". A path that still leads to the Volume (say through a folder mount), or that doesn't start with a
+    /// drive letter, is kept as it is.
     /// </summary>
-    private static string OnVolume(string scanRootPath, VolumeInfo volume)
+    private string OnVolume(string scanRootPath, VolumeInfo volume)
     {
         var hasDriveLetter = scanRootPath.Length >= 3 && char.IsAsciiLetter(scanRootPath[0])
             && scanRootPath[1] == ':' && scanRootPath[2] == '\\';
-        if (!hasDriveLetter || scanRootPath.StartsWith(volume.RootPath, StringComparison.OrdinalIgnoreCase))
+        if (!hasDriveLetter || scanRootPath.StartsWith(volume.RootPath, StringComparison.OrdinalIgnoreCase)
+            || StillOnVolume(scanRootPath, volume.IndexKey))
         {
             return scanRootPath;
         }
 
         var rest = scanRootPath[3..];
         return volume.RootPath.EndsWith('\\') ? volume.RootPath + rest : volume.RootPath + '\\' + rest;
+    }
+
+    private bool StillOnVolume(string path, string indexKey)
+    {
+        try
+        {
+            return _volumes.GetVolumeFor(path)?.IndexKey == indexKey;
+        }
+        catch (Exception)
+        {
+            // The drive letter is gone, or its Volume can't be read: the path no longer leads anywhere.
+            return false;
+        }
     }
 
     /// <summary>Builds a tree from scanner threads. The builder isn't thread-safe, so each record is added under a lock.</summary>

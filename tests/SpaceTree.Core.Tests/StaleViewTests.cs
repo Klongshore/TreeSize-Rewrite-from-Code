@@ -242,4 +242,16 @@ public sealed class StaleViewTests
 
         CollectionAssert.AreEqual(new[] { @"E:\", "USERS", "a.txt" }, Names(viewModel));
     }
+
+    [TestMethod]
+    public void given_siblings_differing_only_in_case_when_tree_replaced_then_the_exact_name_is_selected()
+    {
+        var tree = Build(Folder(1, 0, @"E:\"), File(2, 1, "Data", 20), File(3, 1, "data", 10));
+        var viewModel = new TreeViewModel(tree);
+        viewModel.SelectedRow = Row(viewModel, "data");
+
+        viewModel.ReplaceTree(Build(Folder(1, 0, @"E:\"), File(2, 1, "Data", 20), File(3, 1, "data", 10)));
+
+        Assert.AreEqual("data", viewModel.SelectedRow?.Name);
+    }
 }

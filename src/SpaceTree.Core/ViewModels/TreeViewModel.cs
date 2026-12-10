@@ -329,7 +329,9 @@ public sealed class TreeViewModel : ObservableObject
         var item = root;
         foreach (var name in path)
         {
-            var child = item.Children?.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+            // An exact match first: a case-sensitive folder can hold both "Data" and "data".
+            var child = item.Children?.FirstOrDefault(c => c.Name == name)
+                ?? item.Children?.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
             if (child is null)
             {
                 return (item, false);
