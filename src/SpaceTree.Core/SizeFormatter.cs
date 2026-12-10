@@ -11,7 +11,7 @@ public static class SizeFormatter
     {
         if (bytes < 1024)
         {
-            return bytes.ToString(CultureInfo.CurrentCulture) + " bytes";
+            return bytes.ToString(CultureInfo.CurrentCulture) + (bytes == 1 ? " byte" : " bytes");
         }
 
         double value = bytes / 1024.0;

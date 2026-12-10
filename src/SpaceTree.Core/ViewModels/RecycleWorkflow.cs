@@ -33,18 +33,20 @@ public sealed class RecycleWorkflow
             return [];
         }
 
-        var paths = items.Select(i => i.FullPath).ToList();
-        var total = items.Sum(i => i.CountedSizeOnDisk);
+        // Paths that differ only by case name the same file on Windows: send each once.
+        var paths = items.Select(i => i.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var total = items.DistinctBy(i => i.FullPath, StringComparer.OrdinalIgnoreCase).Sum(i => i.CountedSizeOnDisk);
         if (!_prompts.ConfirmRecycle(paths, total))
         {
             return [];
         }
 
         var results = await _shell.RecycleAsync(paths);
-        var byPath = items.ToDictionary(i => i.FullPath, StringComparer.OrdinalIgnoreCase);
+        var byPath = items.ToLookup(i => i.FullPath, StringComparer.OrdinalIgnoreCase);
         var recycled = results
-            .Where(r => r.Outcome == RecycleOutcome.Recycled && byPath.ContainsKey(r.Path))
-            .Select(r => byPath[r.Path])
+            .Where(r => r.Outcome == RecycleOutcome.Recycled)
+            .SelectMany(r => byPath[r.Path])
+            .Distinct()
             .ToList();
         _tree.RemoveItems(recycled);
 

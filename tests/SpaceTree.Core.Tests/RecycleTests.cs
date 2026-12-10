@@ -104,6 +104,23 @@ public sealed class RecycleTests
     }
 
     [TestMethod]
+    public async Task given_paths_that_differ_only_by_case_when_recycling_then_it_does_not_throw_and_asks_the_shell_once()
+    {
+        var view = new TreeViewModel(Build([.. Layout, File(6, 2, "A.BIN", 7)]));
+        var workflow = new RecycleWorkflow(view, _shell.Object, _prompts.Object);
+        _prompts.Setup(p => p.ConfirmRecycle(It.IsAny<IReadOnlyList<string>>(), It.IsAny<long>())).Returns(true);
+        IReadOnlyList<string>? sent = null;
+        _shell.Setup(s => s.RecycleAsync(It.IsAny<IReadOnlyList<string>>()))
+            .Callback((IReadOnlyList<string> paths) => sent = paths)
+            .ReturnsAsync((IReadOnlyList<string> paths) => paths.Select(p => new RecycleResult(p, RecycleOutcome.Recycled, null)).ToList());
+
+        await workflow.RunAsync([ItemAt(view, @"C:\Users\a.bin"), ItemAt(view, @"C:\Users\A.BIN")]);
+
+        Assert.HasCount(1, sent!);
+        Assert.AreEqual(300, view.Tree!.Root.Children!.Single(c => c.Name == "Users").SizeOnDisk);
+    }
+
+    [TestMethod]
     public async Task given_everything_recycled_when_done_then_no_summary_is_shown()
     {
         var (view, workflow) = Create();

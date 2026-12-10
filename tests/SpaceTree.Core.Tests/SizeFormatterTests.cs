@@ -20,7 +20,7 @@ public sealed class SizeFormatterTests
 
     [TestMethod]
     [DataRow(0L, "0 bytes")]
-    [DataRow(1L, "1 bytes")]
+    [DataRow(1L, "1 byte")]
     [DataRow(1023L, "1023 bytes")]
     [DataRow(1024L, "1.00 KB")]
     [DataRow(1536L, "1.50 KB")]

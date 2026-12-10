@@ -34,16 +34,30 @@ internal sealed class ShellOperations : IShellOperations
         {
             operation.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOFX_RECYCLEONDELETE);
             operation.Advise(sink, out var cookie);
-            foreach (var path in paths)
+            try
             {
-                var iid = ShellItemIid;
-                SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var item);
-                operation.DeleteItem(item, IntPtr.Zero);
-            }
+                foreach (var path in paths)
+                {
+                    try
+                    {
+                        var iid = ShellItemIid;
+                        SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var item);
+                        operation.DeleteItem(item, IntPtr.Zero);
+                    }
+                    catch (Exception ex) when (ex is COMException or IOException or UnauthorizedAccessException)
+                    {
+                        // Deleted in Explorer since the last scan (or not ours to open): report it and carry on.
+                        sink.Results[path] = new RecycleResult(path, RecycleOutcome.Failed, FailureMessage(path, ex));
+                    }
+                }
 
-            // Returns an "aborted" HRESULT when Items were skipped: not an error, the sink has every result.
-            _ = operation.PerformOperations();
-            operation.Unadvise(cookie);
+                // Returns an "aborted" HRESULT when Items were skipped: not an error, the sink has every result.
+                _ = operation.PerformOperations();
+            }
+            finally
+            {
+                operation.Unadvise(cookie);
+            }
         }
         finally
         {
@@ -55,6 +69,11 @@ internal sealed class ShellOperations : IShellOperations
             .ToList();
         return Task.FromResult(results);
     }
+
+    private static string FailureMessage(string path, Exception ex) =>
+        ex is COMException { HResult: unchecked((int)0x80070002) or unchecked((int)0x80070003) } || !Path.Exists(path)
+            ? "no longer exists"
+            : ex.Message;
 
     private static string? PathOf(IShellItem item)
     {
