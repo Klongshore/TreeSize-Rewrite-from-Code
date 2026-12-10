@@ -28,6 +28,7 @@ public sealed class TreeViewModel : ObservableObject
     private DateTimeOffset? _staleSince;
     private bool _staleUpdateFailed;
     private RowViewModel? _selectedRow;
+    private ScanOutcome? _outcome;
 
     /// <summary>An empty view, ready for <see cref="ScanAsync"/>.</summary>
     public TreeViewModel()
@@ -110,6 +111,9 @@ public sealed class TreeViewModel : ObservableObject
     /// (or its nearest ancestor still there); null when there is nothing to scroll to.
     /// </summary>
     public string? ScrollToPath { get; private set; }
+
+    /// <summary>What the scanner reported, once <see cref="Status"/> is Completed; otherwise null.</summary>
+    public ScanOutcome? Outcome => Status == ScanStatus.Completed ? _outcome : null;
 
     /// <summary>Items the Scan has found so far.</summary>
     public long ItemsFound
@@ -232,6 +236,7 @@ public sealed class TreeViewModel : ObservableObject
         ShowLatestProgress();
         if (scannerEnded && drained && Status == ScanStatus.Scanning)
         {
+            _outcome = _scannerTask!.IsCompletedSuccessfully ? _scannerTask.Result : null;
             EndScan(_scannerTask!.IsCompletedSuccessfully && _scannerTask.Result.Completed
                 ? ScanStatus.Completed
                 : ScanStatus.Cancelled);
