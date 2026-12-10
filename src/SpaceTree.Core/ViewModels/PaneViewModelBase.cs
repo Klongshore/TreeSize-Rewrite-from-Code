@@ -64,6 +64,9 @@ public abstract class PaneViewModelBase : ObservableObject, IDisposable
         _throttle.Dispose();
     }
 
+    /// <summary>Asks for a recompute through the same once-a-second throttle as a tree change (a resize, for instance).</summary>
+    protected void RequestRecompute() => _throttle.Request();
+
     /// <summary>Recomputes when active, else marks the result dirty.</summary>
     protected void RecomputeIfActive()
     {

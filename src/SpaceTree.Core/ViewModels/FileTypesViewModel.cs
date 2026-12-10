@@ -75,41 +75,8 @@ public sealed class FileTypesViewModel : PaneViewModelBase
         var rows = new List<FileTypeRow>();
         if (root is not null)
         {
-            var totals = new Dictionary<string, (long Files, long Size)>(StringComparer.OrdinalIgnoreCase);
-            var lookup = totals.GetAlternateLookup<ReadOnlySpan<char>>();
-            var stack = new Stack<Item>();
-            stack.Push(root);
-            while (stack.Count > 0)
-            {
-                var item = stack.Pop();
-                if (item.Children is { } children)
-                {
-                    foreach (var child in children)
-                    {
-                        stack.Push(child);
-                    }
-
-                    continue;
-                }
-
-                if (item.Flags.HasFlag(ItemFlags.Link) || item.HardLinkCarrier is not null)
-                {
-                    continue;
-                }
-
-                // Looked up by span so that a file allocates nothing; a type's key is made once, when it is first seen.
-                var extension = FileTypes.ExtensionOf(item.Name);
-                if (lookup.TryGetValue(extension, out var total))
-                {
-                    lookup[extension] = (total.Files + 1, total.Size + item.SizeOnDisk);
-                }
-                else
-                {
-                    totals[extension.ToString().ToLowerInvariant()] = (1, item.SizeOnDisk);
-                }
-            }
-
-            foreach (var (key, total) in totals.OrderByDescending(t => t.Value.Size).ThenBy(t => t.Key, StringComparer.Ordinal))
+            var totals = FileTypeTotals.Sum(root);
+            foreach (var (key, total) in FileTypeTotals.Ranked(totals))
             {
                 rows.Add(new FileTypeRow(key, total.Files, total.Size, root.SizeOnDisk));
             }

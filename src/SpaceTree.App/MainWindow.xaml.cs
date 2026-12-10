@@ -65,6 +65,7 @@ public partial class MainWindow : Window
         _pane.AvailableTabs.CollectionChanged += (_, _) => UpdateSidePaneMenuItem();
         InitializeLargestFilesTab();
         InitializeFileTypesTab();
+        InitializeTreemapTab();
         UpdateSidePaneMenuItem();
         PaneHost.SizeChanged += (_, _) => ApplyPaneLayout();
         Title = AppInfo.Name;

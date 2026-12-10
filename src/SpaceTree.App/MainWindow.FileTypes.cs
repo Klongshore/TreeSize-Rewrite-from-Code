@@ -42,6 +42,8 @@ public partial class MainWindow
         {
             fileTypes.IsActive = _pane.IsVisible && _pane.SelectedTab == PaneTab.FileTypes;
         }
+
+        SyncTreemapActive();
     }
 
     /// <summary>Shows the pattern in the Filter box without starting the debounce that would apply it again.</summary>
