@@ -1,0 +1,325 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+
+namespace SpaceTree.Core.Ntfs;
+
+/// <summary>
+/// Parses one raw NTFS Master File Table record into a <see cref="ParsedRecord"/>. Pure: no disk access,
+/// no Windows APIs. Merging extension records into their base record is left to the caller.
+/// </summary>
+public static class MftRecordParser
+{
+    private const uint StandardInformation = 0x10;
+    private const uint AttributeList = 0x20;
+    private const uint FileName = 0x30;
+    private const uint Data = 0x80;
+    private const uint ReparsePoint = 0xC0;
+    private const uint EndMarker = 0xFFFFFFFF;
+
+    private const ushort CompressedFlag = 0x0001;
+    private const ushort SparseFlag = 0x8000;
+    private const byte DosNamespace = 2;
+
+    private const int StackCopyLimit = 4096;
+
+    /// <summary>
+    /// Validates the <c>FILE</c> signature, applies the update-sequence fixups to a copy of
+    /// <paramref name="record"/>, and reads the header and attributes.
+    /// </summary>
+    /// <param name="record">The record exactly as read from disk (BytesPerFileRecordSegment bytes).</param>
+    /// <param name="bytesPerSector">
+    /// The update-sequence stride: the last 2 bytes of every <paramref name="bytesPerSector"/>-byte block must hold the
+    /// update sequence number. The record must hold exactly (update sequence count − 1) such blocks.
+    /// </param>
+    /// <param name="recordNumber">The record's index in the MFT.</param>
+    /// <param name="result">The parsed record; null when this returns false.</param>
+    /// <returns>False for a bad signature, a failed fixup, or attributes that run past the record.</returns>
+    public static bool TryParse(ReadOnlySpan<byte> record, int bytesPerSector, ulong recordNumber, out ParsedRecord result)
+    {
+        result = null!;
+        if (record.Length < 0x30 || !record.StartsWith("FILE"u8) || bytesPerSector < 2)
+        {
+            return false;
+        }
+
+        var copy = record.Length <= StackCopyLimit ? stackalloc byte[record.Length] : new byte[record.Length];
+        record.CopyTo(copy);
+        if (!TryApplyFixups(copy, bytesPerSector))
+        {
+            return false;
+        }
+
+        var flags = BinaryPrimitives.ReadUInt16LittleEndian(copy[0x16..]);
+        var builder = new RecordBuilder(recordNumber);
+        if (!TryReadAttributes(copy, recordNumber, builder))
+        {
+            return false;
+        }
+
+        result = builder.Build(
+            sequenceNumber: BinaryPrimitives.ReadUInt16LittleEndian(copy[0x10..]),
+            inUse: (flags & 0x1) != 0,
+            isDirectory: (flags & 0x2) != 0,
+            baseRecordReference: BinaryPrimitives.ReadUInt64LittleEndian(copy[0x20..]));
+        return true;
+    }
+
+    private static bool TryApplyFixups(Span<byte> record, int bytesPerSector)
+    {
+        int offset = BinaryPrimitives.ReadUInt16LittleEndian(record[0x04..]);
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(record[0x06..]);
+        if (count < 2 || offset + (2 * count) > record.Length || (count - 1L) * bytesPerSector != record.Length)
+        {
+            return false;
+        }
+
+        var updateSequenceNumber = record.Slice(offset, 2);
+        for (var sector = 0; sector < count - 1; sector++)
+        {
+            var sectorEnd = record.Slice(((sector + 1) * bytesPerSector) - 2, 2);
+            if (!sectorEnd.SequenceEqual(updateSequenceNumber))
+            {
+                return false;
+            }
+
+            record.Slice(offset + 2 + (2 * sector), 2).CopyTo(sectorEnd);
+        }
+
+        return true;
+    }
+
+    private static bool TryReadAttributes(ReadOnlySpan<byte> record, ulong recordNumber, RecordBuilder builder)
+    {
+        int position = BinaryPrimitives.ReadUInt16LittleEndian(record[0x14..]);
+        while (true)
+        {
+            if (position + 4 > record.Length)
+            {
+                return false;
+            }
+
+            var type = BinaryPrimitives.ReadUInt32LittleEndian(record[position..]);
+            if (type == EndMarker)
+            {
+                return true;
+            }
+
+            if (position + 0x10 > record.Length)
+            {
+                return false;
+            }
+
+            var length = BinaryPrimitives.ReadUInt32LittleEndian(record[(position + 4)..]);
+            if (length == 0)
+            {
+                return true;
+            }
+
+            if (length > (uint)(record.Length - position))
+            {
+                return false;
+            }
+
+            if (!TryReadAttribute(record.Slice(position, (int)length), type, recordNumber, builder))
+            {
+                return false;
+            }
+
+            position += (int)length;
+        }
+    }
+
+    private static bool TryReadAttribute(ReadOnlySpan<byte> attribute, uint type, ulong recordNumber, RecordBuilder builder)
+    {
+        var nonResident = attribute[0x08] != 0;
+        var nameLength = attribute[0x09];
+        var flags = BinaryPrimitives.ReadUInt16LittleEndian(attribute[0x0C..]);
+
+        if (type == AttributeList)
+        {
+            builder.HasAttributeList = true;
+            return true;
+        }
+
+        if (type == Data)
+        {
+            return nameLength != 0 || TryReadData(attribute, nonResident, flags, recordNumber, builder);
+        }
+
+        if (type is not (StandardInformation or FileName or ReparsePoint) || nonResident)
+        {
+            // Other attributes are not needed. A non-resident $REPARSE_POINT is too large to read here; its tag is
+            // lost (version 1 limitation). $STANDARD_INFORMATION and $FILE_NAME are always resident.
+            return true;
+        }
+
+        if (!TryGetResidentValue(attribute, out var value))
+        {
+            return false;
+        }
+
+        return type switch
+        {
+            StandardInformation => TryReadStandardInformation(value, builder),
+            FileName => TryReadFileName(value, builder),
+            _ => TryReadReparsePoint(value, builder),
+        };
+    }
+
+    private static bool TryGetResidentValue(ReadOnlySpan<byte> attribute, out ReadOnlySpan<byte> value)
+    {
+        value = default;
+        if (attribute.Length < 0x18)
+        {
+            return false;
+        }
+
+        var valueLength = BinaryPrimitives.ReadUInt32LittleEndian(attribute[0x10..]);
+        int valueOffset = BinaryPrimitives.ReadUInt16LittleEndian(attribute[0x14..]);
+        if (valueOffset > attribute.Length || valueLength > (uint)(attribute.Length - valueOffset))
+        {
+            return false;
+        }
+
+        value = attribute.Slice(valueOffset, (int)valueLength);
+        return true;
+    }
+
+    private static bool TryReadStandardInformation(ReadOnlySpan<byte> value, RecordBuilder builder)
+    {
+        if (value.Length < 0x24)
+        {
+            return false;
+        }
+
+        var lastModified = BinaryPrimitives.ReadInt64LittleEndian(value[0x08..]);
+        builder.LastModifiedUtc = lastModified >= 0 && lastModified <= DateTime.MaxValue.ToFileTimeUtc()
+            ? DateTime.FromFileTimeUtc(lastModified)
+            : null;
+        builder.Attributes = (FileAttributes)BinaryPrimitives.ReadUInt32LittleEndian(value[0x20..]);
+        return true;
+    }
+
+    private static bool TryReadFileName(ReadOnlySpan<byte> value, RecordBuilder builder)
+    {
+        if (value.Length < 0x42)
+        {
+            return false;
+        }
+
+        var nameLength = value[0x40];
+        if (0x42 + (2 * nameLength) > value.Length)
+        {
+            return false;
+        }
+
+        if (value[0x41] != DosNamespace)
+        {
+            var name = new string(MemoryMarshal.Cast<byte, char>(value.Slice(0x42, 2 * nameLength)));
+            builder.Names.Add((BinaryPrimitives.ReadUInt64LittleEndian(value), name));
+        }
+
+        return true;
+    }
+
+    private static bool TryReadReparsePoint(ReadOnlySpan<byte> value, RecordBuilder builder)
+    {
+        if (value.Length < 4)
+        {
+            return false;
+        }
+
+        builder.ReparseTag = BinaryPrimitives.ReadUInt32LittleEndian(value);
+        return true;
+    }
+
+    private static bool TryReadData(ReadOnlySpan<byte> attribute, bool nonResident, ushort flags, ulong recordNumber, RecordBuilder builder)
+    {
+        if (!nonResident)
+        {
+            if (!TryGetResidentValue(attribute, out var value))
+            {
+                return false;
+            }
+
+            builder.SetData(logicalSize: value.Length, sizeOnDisk: 0, flags);
+            return true;
+        }
+
+        var compressedOrSparse = (flags & (CompressedFlag | SparseFlag)) != 0;
+        if (attribute.Length < (compressedOrSparse ? 0x48 : 0x40))
+        {
+            return false;
+        }
+
+        if (BinaryPrimitives.ReadUInt64LittleEndian(attribute[0x10..]) != 0)
+        {
+            return true;  // a later piece of a $DATA split across extension records; the StartVcn 0 piece has the sizes
+        }
+
+        var allocatedSize = BinaryPrimitives.ReadUInt64LittleEndian(attribute[0x28..]);
+        var dataSize = BinaryPrimitives.ReadUInt64LittleEndian(attribute[0x30..]);
+        var sizeOnDisk = compressedOrSparse ? BinaryPrimitives.ReadUInt64LittleEndian(attribute[0x40..]) : allocatedSize;
+        if (dataSize > long.MaxValue || sizeOnDisk > long.MaxValue)
+        {
+            return false;
+        }
+
+        builder.SetData(logicalSize: (long)dataSize, sizeOnDisk: (long)sizeOnDisk, flags);
+
+        if (recordNumber == 0)
+        {
+            int runsOffset = BinaryPrimitives.ReadUInt16LittleEndian(attribute[0x20..]);
+            if (runsOffset > attribute.Length)
+            {
+                return false;
+            }
+
+            builder.DataRuns = attribute[runsOffset..].ToArray();
+        }
+
+        return true;
+    }
+
+    private sealed class RecordBuilder(ulong recordNumber)
+    {
+        public FileAttributes Attributes;
+        public DateTime? LastModifiedUtc;
+        public readonly List<(ulong ParentReference, string Name)> Names = [];
+        public bool HasAttributeList;
+        public uint ReparseTag;
+        public byte[]? DataRuns;
+        private long _logicalSize;
+        private long _sizeOnDisk;
+        private bool _hasData;
+        private ushort _dataFlags;
+
+        public void SetData(long logicalSize, long sizeOnDisk, ushort flags)
+        {
+            _hasData = true;
+            _logicalSize = logicalSize;
+            _sizeOnDisk = sizeOnDisk;
+            _dataFlags = flags;
+        }
+
+        public ParsedRecord Build(ushort sequenceNumber, bool inUse, bool isDirectory, ulong baseRecordReference) => new()
+        {
+            RecordNumber = recordNumber,
+            SequenceNumber = sequenceNumber,
+            InUse = inUse,
+            IsDirectory = isDirectory,
+            BaseRecordReference = baseRecordReference,
+            Attributes = Attributes,
+            LastModifiedUtc = LastModifiedUtc,
+            Names = Names,
+            LogicalSize = _logicalSize,
+            SizeOnDisk = _sizeOnDisk,
+            HasData = _hasData,
+            IsCompressed = (_dataFlags & CompressedFlag) != 0,
+            IsSparse = (_dataFlags & SparseFlag) != 0,
+            ReparseTag = ReparseTag,
+            HasAttributeList = HasAttributeList,
+            DataRuns = DataRuns,
+        };
+    }
+}
