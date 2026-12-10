@@ -49,7 +49,7 @@ public partial class MainWindow : IClipboard
         view.RefreshScanFor = path => (new WalkScanner(), new ScanRoot(path, root.Volume));
         view.SelectedRows.CollectionChanged += SelectedRows_CollectionChanged;
         _selectionView = view;
-        var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, new ShellOperations(), new UserPrompts(this)));
+        var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, new ShellOperations(), new UserPrompts(this)), RefreshVolumeFor(root));
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
         DataContext = view;

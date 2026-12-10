@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         TreeGrid.DataContextChanged += (_, _) => Dispatcher.BeginInvoke(ShowSortArrow, DispatcherPriority.Loaded);
 
         Loaded += MainWindow_Loaded;
+        Activated += MainWindow_Activated;
     }
 
     /// <summary>%LOCALAPPDATA%\{AppInfo.Name}\Indexes: one Index file per Volume.</summary>
@@ -61,7 +62,9 @@ public partial class MainWindow : Window
             // Loading an Index and listing the Volumes read the disk: keep the window responsive meanwhile.
             plan = await Task.Run(() =>
             {
-                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, root => _coordinator.ChooseScanner(root.Volume), TimeProvider.System);
+                var indexes = new IndexStore(IndexFolder, TimeProvider.System);
+                _launch = new LaunchCoordinator(indexes, _volumes, root => _coordinator.ChooseScanner(root.Volume), TimeProvider.System);
+                _catchUp = new CatchUpCoordinator(indexes, NtfsChangeJournal.TryOpen, _launch, _coordinator.IsAdministrator);
                 return _launch.Plan(scanRootPath);
             });
         }
@@ -93,7 +96,21 @@ public partial class MainWindow : Window
         ElevationBanner.Visibility = _coordinator.ShowElevationBanner(root.Volume) ? Visibility.Visible : Visibility.Collapsed;
         _liveScanRoot = null;
         UseView(view, root);
-        await launch.UpdateAsync(view, root, ct);
+
+        // On NTFS as administrator the Stale view is caught up from the change journal; elsewhere a Walk Scan replaces it.
+        var catchUp = _catchUp is { } coordinator && coordinator.IsAvailableFor(root.Volume) && _catchUpGate.TryBegin(throttled: false) ? coordinator : null;
+        try
+        {
+            await (catchUp?.UpdateStaleAsync(view, root, ct) ?? launch.UpdateAsync(view, root, ct));
+        }
+        finally
+        {
+            if (catchUp is not null)
+            {
+                _catchUpGate.End();
+            }
+        }
+
         if (!ct.IsCancellationRequested && view.ScrollToPath is { } path)
         {
             ScrollToTop(view, path);
@@ -151,6 +168,7 @@ public partial class MainWindow : Window
 
     private void ShowTree(ScanRoot root)
     {
+        _shownRoot = root;
         Picker.Visibility = Visibility.Collapsed;
         TreePanel.Visibility = Visibility.Visible;
         ScanRootText.Text = root.Path;
