@@ -59,7 +59,7 @@ public sealed class TreeViewModel : ObservableObject
     }
 
     /// <summary>Visible rows, in display order.</summary>
-    public ObservableCollection<RowViewModel> Rows { get; } = [];
+    public RowCollection Rows { get; } = [];
 
     /// <summary>The column the rows are sorted by; Size on Disk until <see cref="SortBy"/> is called.</summary>
     public SortColumn SortColumn
@@ -136,6 +136,18 @@ public sealed class TreeViewModel : ObservableObject
     /// nothing while it is null.
     /// </summary>
     public Func<string, (IScanner Scanner, ScanRoot Root)>? RefreshScanFor { get; set; }
+
+    /// <summary>Raised when a Refresh put its result in the tree.</summary>
+    public event EventHandler? FolderRefreshed;
+
+    /// <summary>
+    /// Raised, with a message for the status bar, when a Refresh was started but couldn't be used: the Scan failed or didn't
+    /// complete, or a Catch-up changed the tree meanwhile. Not raised when it was cancelled or there was nothing to refresh.
+    /// </summary>
+    public event EventHandler<string>? RefreshFailed;
+
+    /// <summary>Counts Catch-ups that changed the tree: a Refresh that began before one holds an older picture and is dropped.</summary>
+    private int _catchUpChanges;
 
     /// <summary>The topmost row the grid shows, kept up to date by the App so <see cref="ReplaceTree"/> can keep the scroll position.</summary>
     public RowViewModel? FirstVisibleRow { get; set; }
@@ -351,6 +363,7 @@ public sealed class TreeViewModel : ObservableObject
         var result = CatchUpReconciler.Apply(tree, states, createdFileIds);
         if (result.TreeChanged)
         {
+            _catchUpChanges++;
             RestoreView(view);
         }
 
@@ -393,6 +406,7 @@ public sealed class TreeViewModel : ObservableObject
 
         SetRefreshing(folder, true);
         var ct = _refreshCancellation.Token;
+        var catchUpChanges = _catchUpChanges;
         try
         {
             var sink = new ChannelItemSink();
@@ -402,15 +416,33 @@ public sealed class TreeViewModel : ObservableObject
                 var (scanner, root) = scanFor(folder.FullPath);
                 outcome = await scanner.ScanAsync(root, sink, progress: null, ct);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // The folder couldn't be scanned (the Volume went away, say): what is shown stays as it was.
+                if (!ct.IsCancellationRequested)
+                {
+                    RefreshFailed?.Invoke(this, $"Refresh of {folder.FullPath} failed: {ex.Message}");
+                }
+
                 return false;
             }
 
             // Another Refresh or a tree swap may have taken the folder out of the tree meanwhile.
-            if (!outcome.Completed || ct.IsCancellationRequested || !ReferenceEquals(Tree, tree) || !tree.Contains(folder))
+            if (ct.IsCancellationRequested || !ReferenceEquals(Tree, tree) || !tree.Contains(folder))
             {
+                return false;
+            }
+
+            if (!outcome.Completed)
+            {
+                RefreshFailed?.Invoke(this, $"Refresh of {folder.FullPath} didn't complete");
+                return false;
+            }
+
+            if (catchUpChanges != _catchUpChanges)
+            {
+                // A Catch-up applied newer changes while this Scan ran: putting its older result in would undo them.
+                RefreshFailed?.Invoke(this, $"Refresh of {folder.FullPath} was dropped because the tree was updated meanwhile; try again");
                 return false;
             }
 
@@ -425,13 +457,15 @@ public sealed class TreeViewModel : ObservableObject
             {
                 tree.ReplaceSubtree(folder, records);
             }
-            catch (ArgumentException)
+            catch (ArgumentException ex)
             {
                 // A scanner bug (no Scan Root, a repeated Id): ReplaceSubtree left the tree as it was.
+                RefreshFailed?.Invoke(this, $"Refresh of {folder.FullPath} failed: {ex.Message}");
                 return false;
             }
 
             RestoreView(view);
+            FolderRefreshed?.Invoke(this, EventArgs.Empty);
             return true;
         }
         finally
@@ -625,11 +659,8 @@ public sealed class TreeViewModel : ObservableObject
         }
 
         var index = IndexOf(row);
-        foreach (var child in SortedChildren(row.Item))
-        {
-            Rows.Insert(++index, NewRow(child, row.Level + 1));
-        }
-
+        var children = SortedChildren(row.Item).Select(child => NewRow(child, row.Level + 1)).ToList();
+        KeepingSelection(() => Rows.InsertRange(index + 1, children), removed: null);
         row.IsExpanded = true;
     }
 
@@ -645,13 +676,35 @@ public sealed class TreeViewModel : ObservableObject
         var index = IndexOf(row);
         var end = BlockEnd(index);
 
-        // One removal per row: fine for now; a range-capable collection can replace this if large collapses get slow.
-        for (var i = end - 1; i > index; i--)
-        {
-            Rows.RemoveAt(i);
-        }
+        var removed = Rows.Skip(index + 1).Take(end - index - 1).ToHashSet();
+        KeepingSelection(() => Rows.RemoveRange(index + 1, end - index - 1), removed);
 
         row.IsExpanded = false;
+    }
+
+    /// <summary>
+    /// Runs a change of <see cref="Rows"/> that may be reported as one Reset, which makes a grid drop its selection and so
+    /// empties <see cref="SelectedRows"/>: the rows selected before (and not <paramref name="removed"/>) are selected again.
+    /// </summary>
+    private void KeepingSelection(Func<bool> change, HashSet<RowViewModel>? removed)
+    {
+        var selected = SelectedRows.Where(r => removed is null || !removed.Contains(r)).ToList();
+        var selectedRow = SelectedRow is { } current && (removed is null || !removed.Contains(current)) ? current : null;
+        if (!change())
+        {
+            return;
+        }
+
+        if (!SelectedRows.SequenceEqual(selected))
+        {
+            SelectedRows.Clear();
+            foreach (var row in selected)
+            {
+                SelectedRows.Add(row);
+            }
+        }
+
+        SelectedRow = selectedRow;
     }
 
     private void ShowRoot(ItemTree tree)

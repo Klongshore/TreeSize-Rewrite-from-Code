@@ -280,8 +280,8 @@ public partial class MainWindow : Window
             {
                 if (_launch is not null && _liveScanRoot is { } root)
                 {
-                    // Written on the UI thread: nothing may re-sort the tree while it is being saved.
-                    _launch.SaveIfCompleted(viewModel, root);
+                    // Copied here, where the tree changes; written on another thread.
+                    _ = _launch.SaveIfCompletedAsync(viewModel, root);
                 }
 
                 StatusText.Text = string.Format(CultureInfo.CurrentCulture, "Scanned in {0:F1} s", _scanStopwatch.Elapsed.TotalSeconds);

@@ -82,7 +82,7 @@ public sealed class CatchUpCoordinator
     /// <summary>
     /// Brings <paramref name="view"/>'s tree up to date: reads the changes off the UI thread, applies them to the tree and
     /// saves the Index (with the new journal position) when the tree changed. Await it on the UI thread: the view is changed
-    /// where the call was made, and the Index is saved there too, so nothing re-sorts the tree meanwhile.
+    /// where the call was made, and the tree is copied there for the Index, which is written on another thread.
     /// </summary>
     public async Task<CatchUpOutcome> RunAsync(TreeViewModel view, ScanRoot root, CancellationToken ct)
     {
@@ -122,7 +122,7 @@ public sealed class CatchUpCoordinator
 
         if (result.TreeChanged)
         {
-            _launch.TrySave(tree, root, new ScanOutcome(ScanKind.Fast, Completed: true, changes.Position), ct);
+            await _launch.SaveAsync(tree, root, new ScanOutcome(ScanKind.Fast, Completed: true, changes.Position), ct).ConfigureAwait(true);
         }
 
         return CatchUpOutcome.CaughtUp;

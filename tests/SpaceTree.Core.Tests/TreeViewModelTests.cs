@@ -166,4 +166,71 @@ public sealed class TreeViewModelTests
 
         CollectionAssert.Contains(changed, nameof(RowViewModel.IsExpanded));
     }
+
+    private static TreeViewModel CreateBigFolderViewModel(int files)
+    {
+        var builder = new ItemTreeBuilder();
+        builder.Add(Folder(1, 0, @"C:\"));
+        builder.Add(Folder(2, 1, "Big"));
+        for (var i = 0; i < files; i++)
+        {
+            builder.Add(File((ulong)(10 + i), 2, $"f{i:D5}.bin", 100 + i));
+        }
+
+        return new TreeViewModel(builder.Build());
+    }
+
+    [TestMethod]
+    public void given_very_large_folder_when_expanded_and_collapsed_then_rows_change_with_one_notification_each()
+    {
+        var viewModel = CreateBigFolderViewModel(5000);
+        var notifications = 0;
+        viewModel.Rows.CollectionChanged += (_, _) => notifications++;
+        var big = Row(viewModel, "Big");
+
+        viewModel.Expand(big);
+
+        Assert.AreEqual(1, notifications);
+        Assert.HasCount(5002, viewModel.Rows);
+
+        viewModel.Collapse(big);
+
+        Assert.AreEqual(2, notifications);
+        Assert.HasCount(2, viewModel.Rows);
+    }
+
+    [TestMethod]
+    public void given_selection_when_a_large_folder_is_expanded_then_the_selection_is_kept()
+    {
+        var viewModel = CreateBigFolderViewModel(5000);
+        var big = Row(viewModel, "Big");
+        viewModel.SelectedRow = big;
+        viewModel.SelectedRows.Add(big);
+        // A grid drops its selection on Reset and the App copies that to the view model.
+        viewModel.Rows.CollectionChanged += (_, e) =>
+        {
+            if (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                viewModel.SelectedRows.Clear();
+                viewModel.SelectedRow = null;
+            }
+        };
+
+        viewModel.Expand(big);
+
+        CollectionAssert.AreEqual(new[] { big }, viewModel.SelectedRows.ToArray());
+        Assert.AreSame(big, viewModel.SelectedRow);
+    }
+
+    [TestMethod]
+    public void given_small_folder_when_expanded_then_rows_still_change_one_by_one()
+    {
+        var viewModel = CreateBigFolderViewModel(10);
+        var notifications = 0;
+        viewModel.Rows.CollectionChanged += (_, _) => notifications++;
+
+        viewModel.Expand(Row(viewModel, "Big"));
+
+        Assert.AreEqual(10, notifications);
+    }
 }

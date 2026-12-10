@@ -19,6 +19,11 @@ public sealed class LaunchCoordinator
     /// <summary>Background and live Scans can finish together: one Index file is written at a time.</summary>
     private readonly Lock _saveLock = new();
 
+    /// <summary>Saves are numbered when the tree is copied; an older copy never overwrites a newer one. Guarded by the save lock.</summary>
+    private readonly Dictionary<string, long> _writtenSequence = [];
+
+    private long _sequence;
+
     /// <param name="scannerFor">The scanner to update a Stale view of a Scan Root with.</param>
     public LaunchCoordinator(IndexStore indexes, IVolumeProvider volumes, Func<ScanRoot, IScanner> scannerFor, TimeProvider time)
     {
@@ -93,13 +98,52 @@ public sealed class LaunchCoordinator
         }
     }
 
-    /// <summary>Saves the tree of a live Scan as its Volume's Index, if the Scan completed and all of its records are applied.</summary>
+    /// <summary>
+    /// Saves the tree of a live Scan as its Volume's Index, if the Scan completed and all of its records are applied. The tree
+    /// is copied on the calling (UI) thread and written on another, so the window doesn't freeze; the tree may change meanwhile.
+    /// </summary>
     /// <returns>True when the Index was saved.</returns>
-    public bool SaveIfCompleted(TreeViewModel view, ScanRoot root)
+    public Task<bool> SaveIfCompletedAsync(TreeViewModel view, ScanRoot root)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(root);
-        return view is { Status: ScanStatus.Completed, Tree: { } tree, Outcome: { } outcome } && TrySave(tree, root, outcome, CancellationToken.None);
+        return view is { Status: ScanStatus.Completed, Tree: { } tree, Outcome: { } outcome }
+            ? SaveAsync(tree, root, outcome, CancellationToken.None)
+            : Task.FromResult(false);
+    }
+
+    /// <summary>
+    /// Saves the tree after a Refresh. The Index keeps the Kind, journal position and date of the Scan that made it: only one
+    /// folder was scanned again, and a later Catch-up replays the journal from that position. Nothing is saved unless the
+    /// view's tree is a sound Index: finished (not a running or cancelled Scan), not Stale, and an Index for the Volume exists
+    /// (or the view's own completed Scan says how it was made).
+    /// </summary>
+    /// <returns>True when the Index was saved.</returns>
+    public Task<bool> SaveRefreshedAsync(TreeViewModel view, ScanRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(root);
+        if (view is not { Tree: { } tree, IsScanning: false, IsStale: false } || view.Status == ScanStatus.Cancelled)
+        {
+            return Task.FromResult(false);
+        }
+
+        if (_indexes.TryReadHeader(root.Volume.IndexKey, out var existing))
+        {
+            return SaveAsync(tree, root, new ScanOutcome(existing.ScanKind, Completed: true, existing.Journal), CancellationToken.None, existing.ScannedAtUtc);
+        }
+
+        return view.Outcome is { } outcome ? SaveAsync(tree, root, outcome, CancellationToken.None) : Task.FromResult(false);
+    }
+
+    /// <summary>Copies the tree here and writes the copy on a thread-pool thread.</summary>
+    /// <param name="scannedAtUtc">When the tree was scanned; now when null.</param>
+    internal Task<bool> SaveAsync(ItemTree tree, ScanRoot root, ScanOutcome outcome, CancellationToken ct, DateTime? scannedAtUtc = null)
+    {
+        var header = new IndexHeader(root.Volume.IndexKey, root.Path, outcome.Kind, scannedAtUtc ?? _time.GetUtcNow().UtcDateTime, outcome.Journal, 0);
+        var snapshot = IndexStore.Snapshot(tree);
+        var sequence = Interlocked.Increment(ref _sequence);
+        return Task.Run(() => Write(snapshot, header, sequence, ct), CancellationToken.None);
     }
 
     /// <returns>The completed Scan's tree, already saved; null when the Scan didn't complete.</returns>
@@ -120,17 +164,24 @@ public sealed class LaunchCoordinator
     /// <param name="ct">Once cancelled, the tree is no longer wanted (a newer Scan replaced it): nothing is saved.</param>
     internal bool TrySave(ItemTree tree, ScanRoot root, ScanOutcome outcome, CancellationToken ct)
     {
+        var header = new IndexHeader(root.Volume.IndexKey, root.Path, outcome.Kind, _time.GetUtcNow().UtcDateTime, outcome.Journal, 0);
+        return Write(IndexStore.Snapshot(tree), header, Interlocked.Increment(ref _sequence), ct);
+    }
+
+    /// <summary>Writes a snapshot unless it was cancelled or a newer snapshot of the same Index has already been written.</summary>
+    private bool Write(IndexSnapshot snapshot, IndexHeader header, long sequence, CancellationToken ct)
+    {
         try
         {
             lock (_saveLock)
             {
-                if (ct.IsCancellationRequested)
+                if (ct.IsCancellationRequested || _writtenSequence.GetValueOrDefault(header.IndexKey) > sequence)
                 {
                     return false;
                 }
 
-                var header = new IndexHeader(root.Volume.IndexKey, root.Path, outcome.Kind, _time.GetUtcNow().UtcDateTime, outcome.Journal, 0);
-                _indexes.Save(tree, header);
+                _indexes.Save(snapshot, header);
+                _writtenSequence[header.IndexKey] = sequence;
                 return true;
             }
         }

@@ -35,8 +35,38 @@ public sealed class IndexStore
     /// Writes <paramref name="tree"/> as the Index for <see cref="IndexHeader.IndexKey"/>, replacing any earlier one in a single move.
     /// The header's <see cref="IndexHeader.ItemCount"/> is ignored: the tree's real count is written.
     /// </summary>
-    public void Save(ItemTree tree, IndexHeader header)
+    public void Save(ItemTree tree, IndexHeader header) => Save(Snapshot(tree), header);
+
+    /// <summary>
+    /// Copies every Item's saved fields, so the tree can change again while <see cref="Save(IndexSnapshot, IndexHeader)"/> writes
+    /// them on another thread. Call it where the tree is changed (the UI thread): the copy is the tree as of the call.
+    /// </summary>
+    public static IndexSnapshot Snapshot(ItemTree tree)
     {
+        ArgumentNullException.ThrowIfNull(tree);
+        var records = new List<ItemRecord>();
+        var stack = new Stack<Item>();
+        stack.Push(tree.Root);
+        while (stack.Count > 0)
+        {
+            var item = stack.Pop();
+            records.Add(new ItemRecord(item.Id, item.Parent?.Id ?? 0UL, item.Name, item.OwnSizeOnDisk, item.OwnLogicalSize, item.OwnLastModifiedUtc, item.Flags, item.FileId));
+            if (item.Children is { } children)
+            {
+                for (var i = children.Count - 1; i >= 0; i--)
+                {
+                    stack.Push(children[i]);
+                }
+            }
+        }
+
+        return new IndexSnapshot(records);
+    }
+
+    /// <summary>Writes a <see cref="Snapshot"/> like <see cref="Save(ItemTree, IndexHeader)"/>; safe to call on any thread.</summary>
+    public void Save(IndexSnapshot snapshot, IndexHeader header)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
         var path = PathFor(header.IndexKey);
         var tempPath = Path.ChangeExtension(path, TempExtension);
         Directory.CreateDirectory(_folder);
@@ -62,7 +92,7 @@ public sealed class IndexStore
                 writer.Flush();
                 var countPosition = stream.Position;
                 writer.Write(0L);
-                var count = WriteItems(writer, tree.Root);
+                var count = WriteItems(writer, snapshot.Records);
                 writer.Flush();
                 stream.Position = countPosition;
                 writer.Write(count);
@@ -103,35 +133,22 @@ public sealed class IndexStore
         return new string(chars);
     }
 
-    /// <summary>Writes every Item depth-first from <paramref name="root"/>, parents before children.</summary>
-    private static long WriteItems(BinaryWriter writer, Item root)
+    /// <summary>Writes every Item, parents before children.</summary>
+    private static long WriteItems(BinaryWriter writer, List<ItemRecord> records)
     {
-        long count = 0;
-        var stack = new Stack<Item>();
-        stack.Push(root);
-        while (stack.Count > 0)
+        foreach (var record in records)
         {
-            var item = stack.Pop();
-            writer.Write(item.Id);
-            writer.Write(item.Parent?.Id ?? 0UL);
-            writer.Write(item.FileId);
-            WriteName(writer, item.Name);
-            writer.Write(item.OwnSizeOnDisk);
-            writer.Write(item.OwnLogicalSize);
-            writer.Write(item.OwnLastModifiedUtc.Ticks);
-            writer.Write((int)item.Flags);
-            count++;
-
-            if (item.Children is { } children)
-            {
-                for (var i = children.Count - 1; i >= 0; i--)
-                {
-                    stack.Push(children[i]);
-                }
-            }
+            writer.Write(record.Id);
+            writer.Write(record.ParentId);
+            writer.Write(record.FileId);
+            WriteName(writer, record.Name);
+            writer.Write(record.SizeOnDisk);
+            writer.Write(record.LogicalSize);
+            writer.Write(record.LastModifiedUtc.Ticks);
+            writer.Write((int)record.Flags);
         }
 
-        return count;
+        return records.Count;
     }
 
     /// <summary>
@@ -375,4 +392,12 @@ public sealed class IndexStore
         {
         }
     }
+}
+
+/// <summary>An <see cref="ItemTree"/>'s saved fields, copied by <see cref="IndexStore.Snapshot"/>, parents before children.</summary>
+public sealed class IndexSnapshot
+{
+    internal IndexSnapshot(List<ItemRecord> records) => Records = records;
+
+    internal List<ItemRecord> Records { get; }
 }

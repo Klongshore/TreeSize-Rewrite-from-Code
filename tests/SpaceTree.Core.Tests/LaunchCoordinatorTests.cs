@@ -293,7 +293,7 @@ public sealed class LaunchCoordinatorTests
         await viewModel.ScanAsync(_scanner.Object, root);
         viewModel.ApplyPendingRecords(NoLimit);
 
-        var saved = CreateCoordinator().SaveIfCompleted(viewModel, root);
+        var saved = await CreateCoordinator().SaveIfCompletedAsync(viewModel, root);
 
         Assert.IsTrue(saved);
         Assert.IsTrue(_store.TryLoad(UsbKey, out _, out var header));
@@ -310,7 +310,7 @@ public sealed class LaunchCoordinatorTests
         await viewModel.ScanAsync(_scanner.Object, root);
         viewModel.ApplyPendingRecords(NoLimit);
 
-        var saved = CreateCoordinator().SaveIfCompleted(viewModel, root);
+        var saved = await CreateCoordinator().SaveIfCompletedAsync(viewModel, root);
 
         Assert.IsFalse(saved);
         Assert.IsNull(IndexedNames(UsbKey));
@@ -324,9 +324,70 @@ public sealed class LaunchCoordinatorTests
         var viewModel = new TreeViewModel();
         await viewModel.ScanAsync(_scanner.Object, root);
 
-        var saved = CreateCoordinator().SaveIfCompleted(viewModel, root);
+        var saved = await CreateCoordinator().SaveIfCompletedAsync(viewModel, root);
 
         Assert.IsFalse(saved);
+        Assert.IsNull(IndexedNames(UsbKey));
+    }
+
+    [TestMethod]
+    public async Task given_tree_changed_right_after_saving_when_written_then_index_holds_the_tree_as_it_was_when_saving_started()
+    {
+        var root = new ScanRoot(@"E:\Photos", UsbAtE);
+        ScannerFinds(completed: true, PhotosRecords());
+        var viewModel = new TreeViewModel();
+        await viewModel.ScanAsync(_scanner.Object, root);
+        viewModel.ApplyPendingRecords(NoLimit);
+
+        var saving = CreateCoordinator().SaveIfCompletedAsync(viewModel, root);
+        viewModel.RemoveItems([viewModel.Tree!.Root.Children!.First()]);
+        await saving;
+
+        Assert.HasCount(3, IndexedNames(UsbKey)!);
+    }
+
+    [TestMethod]
+    public async Task given_refreshed_tree_when_saved_then_index_keeps_the_original_journal_position_and_date()
+    {
+        var root = new ScanRoot(@"E:\Photos", UsbAtE);
+        var journal = new JournalPosition(7, 99);
+        var scannedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        var tree = new ItemTreeBuilder();
+        foreach (var record in PhotosRecords())
+        {
+            tree.Add(record);
+        }
+
+        _store.Save(tree.Build(), new IndexHeader(UsbKey, root.Path, ScanKind.Fast, scannedAt, journal, 0));
+        var view = new TreeViewModel(_store.TryLoad(UsbKey, out var loaded, out _) ? loaded : throw new AssertFailedException());
+        view.RemoveItems([view.Tree!.Root.Children!.First()]);
+
+        var saved = await CreateCoordinator().SaveRefreshedAsync(view, root);
+
+        Assert.IsTrue(saved);
+        Assert.IsTrue(_store.TryLoad(UsbKey, out _, out var header));
+        Assert.AreEqual(journal, header.Journal);
+        Assert.AreEqual(scannedAt, header.ScannedAtUtc);
+        Assert.AreEqual(ScanKind.Fast, header.ScanKind);
+        Assert.HasCount(2, IndexedNames(UsbKey)!);
+    }
+
+    [TestMethod]
+    public async Task given_stale_view_or_no_index_when_refresh_saved_then_nothing_is_saved()
+    {
+        var root = new ScanRoot(@"E:\Photos", UsbAtE);
+        var builder = new ItemTreeBuilder();
+        foreach (var record in PhotosRecords())
+        {
+            builder.Add(record);
+        }
+
+        var view = new TreeViewModel(builder.Build());
+
+        Assert.IsFalse(await CreateCoordinator().SaveRefreshedAsync(view, root));
+
+        view.MarkStale(DateTimeOffset.Now);
+        Assert.IsFalse(await CreateCoordinator().SaveRefreshedAsync(view, root));
         Assert.IsNull(IndexedNames(UsbKey));
     }
 }

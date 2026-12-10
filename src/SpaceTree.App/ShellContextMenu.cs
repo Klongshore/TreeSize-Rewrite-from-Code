@@ -74,11 +74,11 @@ internal static class ShellContextMenu
         var pidls = new List<IntPtr>();
         var hmenu = IntPtr.Zero;
         object? menuObject = null;
+        IShellFolder? folder = null;
         try
         {
             var hwnd = window.Handle;
             var children = new IntPtr[paths.Count];
-            IShellFolder? folder = null;
             for (var i = 0; i < paths.Count; i++)
             {
                 Marshal.ThrowExceptionForHR(SHParseDisplayName(paths[i], IntPtr.Zero, out var pidl, 0, out _));
@@ -148,6 +148,11 @@ internal static class ShellContextMenu
             if (menuObject is not null)
             {
                 Marshal.FinalReleaseComObject(menuObject);
+            }
+
+            if (folder is not null)
+            {
+                Marshal.FinalReleaseComObject(folder);
             }
 
             foreach (var pidl in pidls)

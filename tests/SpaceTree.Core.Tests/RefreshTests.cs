@@ -363,4 +363,93 @@ public sealed class RefreshTests
 
         Assert.IsTrue(menu.RefreshCommand.CanExecute(null));
     }
+
+    [TestMethod]
+    public void given_refresh_that_succeeds_when_done_then_folder_refreshed_is_raised_and_nothing_failed()
+    {
+        var viewModel = CreateViewModel();
+        UseScanner(viewModel, UsersAfterDownload);
+        var refreshedCount = 0;
+        var failures = new List<string>();
+        viewModel.FolderRefreshed += (_, _) => refreshedCount++;
+        viewModel.RefreshFailed += (_, message) => failures.Add(message);
+
+        viewModel.RefreshFolderAsync(@"C:\Users").GetAwaiter().GetResult();
+
+        Assert.AreEqual(1, refreshedCount);
+        Assert.IsEmpty(failures);
+    }
+
+    [TestMethod]
+    public void given_refresh_scan_that_does_not_complete_when_done_then_refresh_failed_says_so_and_tree_is_unchanged()
+    {
+        var viewModel = CreateViewModel();
+        UseScanner(viewModel, UsersAfterDownload, completed: false);
+        var failures = new List<string>();
+        viewModel.RefreshFailed += (_, message) => failures.Add(message);
+
+        var refreshed = viewModel.RefreshFolderAsync(@"C:\Users").GetAwaiter().GetResult();
+
+        Assert.IsFalse(refreshed);
+        Assert.HasCount(1, failures);
+        StringAssert.Contains(failures[0], @"C:\Users");
+        Assert.AreEqual(3584, viewModel.Tree!.Root.SizeOnDisk);
+    }
+
+    [TestMethod]
+    public void given_refresh_scan_that_throws_when_done_then_refresh_failed_carries_the_reason()
+    {
+        var viewModel = CreateViewModel();
+        var scanner = new Mock<IScanner>();
+        scanner
+            .Setup(s => s.ScanAsync(It.IsAny<ScanRoot>(), It.IsAny<IItemSink>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()))
+            .Throws(new IOException("The device is not ready."));
+        viewModel.RefreshScanFor = path => (scanner.Object, new ScanRoot(path, Volume));
+        var failures = new List<string>();
+        viewModel.RefreshFailed += (_, message) => failures.Add(message);
+
+        viewModel.RefreshFolderAsync(@"C:\Users").GetAwaiter().GetResult();
+
+        Assert.HasCount(1, failures);
+        StringAssert.Contains(failures[0], "The device is not ready.");
+    }
+
+    [TestMethod]
+    public async Task given_catch_up_changed_the_tree_while_a_refresh_scanned_when_it_finishes_then_the_older_result_is_dropped()
+    {
+        ItemRecord Node(ulong id, ulong parent, string name, bool folder, long size = 0) =>
+            new(id, parent, name, size, size, Modified, folder ? ItemFlags.Folder : ItemFlags.None, id);
+        var builder = new ItemTreeBuilder();
+        foreach (var record in new[] { Node(5, 0, @"C:\", true), Node(10, 5, "Users", true), Node(20, 10, "old.txt", false, 100) })
+        {
+            builder.Add(record);
+        }
+
+        var viewModel = new TreeViewModel(builder.Build());
+        var release = new TaskCompletionSource();
+        var scanner = new Mock<IScanner>();
+        scanner
+            .Setup(s => s.ScanAsync(It.IsAny<ScanRoot>(), It.IsAny<IItemSink>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns(async (ScanRoot _, IItemSink sink, IProgress<ScanProgress>? _, CancellationToken _) =>
+            {
+                await release.Task;
+                sink.Add(new ItemRecord(1, 0, @"C:\Users", 0, 0, Modified, ItemFlags.Folder, 10));
+                sink.Add(new ItemRecord(2, 1, "old.txt", 100, 100, Modified, ItemFlags.None, 20));
+                return new ScanOutcome(ScanKind.Walk, true, null);
+            });
+        viewModel.RefreshScanFor = path => (scanner.Object, new ScanRoot(path, Volume));
+        var failures = new List<string>();
+        viewModel.RefreshFailed += (_, message) => failures.Add(message);
+
+        var refreshing = viewModel.RefreshFolderAsync(@"C:\Users");
+        var created = new FileState(30, true, [(10UL, "new.txt")], 50, 50, Modified, ItemFlags.None);
+        var result = viewModel.ApplyCatchUp([created], new HashSet<ulong> { 30 });
+        release.SetResult();
+        var refreshed = await refreshing;
+
+        Assert.IsTrue(result.TreeChanged);
+        Assert.IsFalse(refreshed);
+        Assert.HasCount(1, failures);
+        Assert.AreEqual(150, viewModel.Tree!.Root.SizeOnDisk);
+    }
 }
