@@ -48,6 +48,22 @@ public partial class MainWindow : IClipboard
         }
 
         view.RefreshScanFor = path => (new WalkScanner(), new ScanRoot(path, root.Volume));
+        view.RefreshFailed += (_, message) =>
+        {
+            if (ReferenceEquals(ViewModel, view))
+            {
+                StatusText.Text = message;
+            }
+        };
+
+        // A finished Refresh is part of the Index too: copied here, written on another thread.
+        view.FolderRefreshed += (_, _) =>
+        {
+            if (_launch is { } launch)
+            {
+                _ = launch.SaveRefreshedAsync(view, root);
+            }
+        };
         view.SelectedRows.CollectionChanged += SelectedRows_CollectionChanged;
         _selectionView = view;
         var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, new ShellOperations(), new UserPrompts(this)), RefreshVolumeFor(root));
@@ -231,6 +247,13 @@ public partial class MainWindow : IClipboard
     {
         if (ViewModel is not { } view)
         {
+            return;
+        }
+
+        // Where a Catch-up keeps the Volume current, it also finds what the command changed: no Walk Scans needed.
+        if (_shownRoot is { } root && RefreshVolumeFor(root) is { } refreshVolume)
+        {
+            await refreshVolume();
             return;
         }
 

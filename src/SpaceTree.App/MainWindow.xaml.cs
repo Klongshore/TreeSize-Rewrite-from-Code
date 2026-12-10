@@ -93,6 +93,9 @@ public partial class MainWindow : Window
     {
         var ct = _scans.Start();
         ShowTree(root);
+
+        // "Restart as administrator" relaunches with this Scan Root, as it does for a live Scan.
+        _scanRoot = root;
         ElevationBanner.Visibility = _coordinator.ShowElevationBanner(root.Volume) ? Visibility.Visible : Visibility.Collapsed;
         _liveScanRoot = null;
         UseView(view, root);
