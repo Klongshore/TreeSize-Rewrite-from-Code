@@ -33,10 +33,17 @@ public sealed class VolumePickerViewModelTests
         return provider;
     }
 
-    [TestMethod]
-    public void given_two_ready_volumes_when_the_picker_opens_then_both_are_listed_with_their_details()
+    private static async Task<VolumePickerViewModel> LoadedPicker(Mock<IVolumeProvider> provider)
     {
-        var picker = new VolumePickerViewModel(Provider(SystemDisk, UsbStick).Object);
+        var picker = new VolumePickerViewModel(provider.Object);
+        await picker.ReloadAsync();
+        return picker;
+    }
+
+    [TestMethod]
+    public async Task given_two_ready_volumes_when_the_picker_loads_then_both_are_listed_with_their_details()
+    {
+        var picker = await LoadedPicker(Provider(SystemDisk, UsbStick));
 
         Assert.HasCount(2, picker.Volumes);
         var disk = picker.Volumes[0];
@@ -52,24 +59,24 @@ public sealed class VolumePickerViewModelTests
     }
 
     [TestMethod]
-    public void given_a_volume_with_no_reported_size_when_listed_then_its_used_fraction_is_zero()
+    public async Task given_a_volume_with_no_reported_size_when_listed_then_its_used_fraction_is_zero()
     {
         var empty = SystemDisk with { TotalBytes = 0, FreeBytes = 0 };
 
-        var picker = new VolumePickerViewModel(Provider(empty).Object);
+        var picker = await LoadedPicker(Provider(empty));
 
         Assert.AreEqual(0, picker.Volumes[0].UsedFraction);
         Assert.AreEqual("0 bytes", picker.Volumes[0].UsedText);
     }
 
     [TestMethod]
-    public void given_a_drive_was_plugged_in_when_reload_runs_then_the_list_shows_it()
+    public async Task given_a_drive_was_plugged_in_when_reload_runs_then_the_list_shows_it()
     {
         var provider = Provider(SystemDisk);
-        var picker = new VolumePickerViewModel(provider.Object);
+        var picker = await LoadedPicker(provider);
         provider.Setup(p => p.GetVolumes()).Returns([SystemDisk, UsbStick]);
 
-        picker.ReloadCommand.Execute(null);
+        await picker.ReloadCommand.ExecuteAsync(null);
 
         CollectionAssert.AreEqual(new[] { @"C:\", @"E:\" }, picker.Volumes.Select(v => v.RootPath).ToArray());
     }
@@ -107,5 +114,29 @@ public sealed class VolumePickerViewModelTests
 
         Assert.IsFalse(picker.ScanVolumeCommand.CanExecute(null));
         Assert.IsTrue(picker.ScanVolumeCommand.CanExecute(SystemDisk));
+    }
+
+    [TestMethod]
+    public async Task given_the_picker_when_a_volume_is_selected_then_scan_volume_is_asked_to_check_again()
+    {
+        var picker = await LoadedPicker(Provider(SystemDisk));
+        var raised = false;
+        picker.ScanVolumeCommand.CanExecuteChanged += (_, _) => raised = true;
+
+        picker.SelectedVolume = picker.Volumes[0];
+
+        Assert.IsTrue(raised);
+    }
+
+    [TestMethod]
+    [DataRow(VolumeKind.Fixed, "Fixed")]
+    [DataRow(VolumeKind.Removable, "Removable")]
+    [DataRow(VolumeKind.Network, "Network")]
+    [DataRow(VolumeKind.CdRom, "CD/DVD")]
+    [DataRow(VolumeKind.Ram, "RAM disk")]
+    [DataRow(VolumeKind.Unknown, "Unknown")]
+    public void given_a_volume_kind_when_shown_then_it_reads_as_plain_words(VolumeKind kind, string expected)
+    {
+        Assert.AreEqual(expected, new VolumeViewModel(SystemDisk with { Kind = kind }).KindText);
     }
 }

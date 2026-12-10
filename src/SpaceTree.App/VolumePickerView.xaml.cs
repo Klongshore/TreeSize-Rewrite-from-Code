@@ -32,7 +32,7 @@ public partial class VolumePickerView : UserControl
         {
             picker.ScanFolder(dialog.FolderName);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             MessageBox.Show(Window.GetWindow(this), ex.Message, AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
         }

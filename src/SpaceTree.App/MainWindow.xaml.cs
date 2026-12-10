@@ -20,15 +20,18 @@ public partial class MainWindow : Window
         InitializeComponent();
         Title = AppInfo.Name;
 
-        var scanRootPath = ScanRootArgument.Parse(Environment.GetCommandLineArgs()[1..]);
-        if (scanRootPath is null)
+        Loaded += (_, _) =>
         {
-            ShowPicker();
-        }
-        else
-        {
-            StartScan(scanRootPath);
-        }
+            var scanRootPath = ScanRootArgument.Parse(Environment.GetCommandLineArgs()[1..]);
+            if (scanRootPath is null)
+            {
+                ShowPicker();
+            }
+            else
+            {
+                StartScan(scanRootPath);
+            }
+        };
     }
 
     protected override void OnClosed(EventArgs e)
@@ -46,16 +49,18 @@ public partial class MainWindow : Window
             _picker.ScanRootChosen += (_, root) => StartScan(root);
             Picker.DataContext = _picker;
         }
-        else
-        {
-            _picker.Reload();
-        }
 
         TreePanel.Visibility = Visibility.Collapsed;
         Picker.Visibility = Visibility.Visible;
+        _picker.ReloadCommand.Execute(null);
     }
 
-    private void Change_Click(object sender, RoutedEventArgs e) => ShowPicker();
+    /// <summary>Back to the picker; the tree can't be returned to, so a running Scan is cancelled.</summary>
+    private void Change_Click(object sender, RoutedEventArgs e)
+    {
+        _scans.Cancel();
+        ShowPicker();
+    }
 
     /// <summary>Scans a path given on the command line; falls back to the picker if its Volume can't be read.</summary>
     private void StartScan(string path)
@@ -115,7 +120,7 @@ public partial class MainWindow : Window
             // The tree is single-threaded: only this task touches it until it is handed to the UI thread.
             var builder = new ItemTreeBuilder();
             var added = 0;
-            while (sink.Records.TryDequeue(out var record))
+            while (!ct.IsCancellationRequested && sink.Records.TryDequeue(out var record))
             {
                 builder.Add(record);
                 added++;

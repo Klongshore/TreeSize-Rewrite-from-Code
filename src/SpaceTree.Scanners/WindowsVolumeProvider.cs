@@ -33,7 +33,7 @@ public sealed class WindowsVolumeProvider : IVolumeProvider
         var fullPath = Path.GetFullPath(path);
 
         // GetVolumePathNameW finds Volumes mounted in a folder (e.g. "C:\Mounts\Data\"); Path.GetPathRoot would give "C:\".
-        return Describe(GetVolumePathName(fullPath) ?? Path.GetPathRoot(fullPath) ?? fullPath);
+        return Describe(GetVolumePathName(fullPath) ?? WithTrailingSeparator(Path.GetPathRoot(fullPath) ?? fullPath));
     }
 
     public static VolumeKind ToVolumeKind(DriveType type) => type switch
@@ -88,13 +88,18 @@ public sealed class WindowsVolumeProvider : IVolumeProvider
 
     private static unsafe string? GetVolumePathName(string fullPath)
     {
-        var length = fullPath.Length + 2;
+        // The Volume path can be longer than the input when the input goes through a junction, so allow the longest path.
+        const int length = 32768;
         var buffer = new char[length];
         fixed (char* pointer = buffer)
         {
-            return NativeMethods.GetVolumePathName(fullPath, pointer, (uint)length) ? new string(pointer) : null;
+            return NativeMethods.GetVolumePathName(fullPath, pointer, length) ? new string(pointer) : null;
         }
     }
+
+    /// <summary>GetVolumeInformationW needs the trailing backslash, which Path.GetPathRoot leaves off for UNC shares.</summary>
+    private static string WithTrailingSeparator(string root) =>
+        Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
 
     private static IOException LastError(string rootPath)
     {

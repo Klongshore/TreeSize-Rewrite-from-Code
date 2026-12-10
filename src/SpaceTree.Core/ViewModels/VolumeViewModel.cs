@@ -15,7 +15,12 @@ public sealed class VolumeViewModel
 
     public string Label => Volume.Label;
 
-    public string KindText => Volume.Kind.ToString();
+    public string KindText => Volume.Kind switch
+    {
+        VolumeKind.CdRom => "CD/DVD",
+        VolumeKind.Ram => "RAM disk",
+        var kind => kind.ToString(),
+    };
 
     public string FileSystem => Volume.FileSystem;
 

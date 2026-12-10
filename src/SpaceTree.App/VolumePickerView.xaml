@@ -5,11 +5,11 @@
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
             <Button Content="Scan Volume" Padding="12,4" IsDefault="True"
                     Command="{Binding ScanVolumeCommand}"
-                    CommandParameter="{Binding SelectedItem.Volume, ElementName=VolumeList}" />
+                    CommandParameter="{Binding SelectedVolume.Volume}" />
             <Button Content="Scan folder…" Padding="12,4" Margin="8,0,0,0" Click="ScanFolder_Click" />
             <Button Content="Reload" Padding="12,4" Margin="8,0,0,0" Command="{Binding ReloadCommand}" />
         </StackPanel>
-        <ListView x:Name="VolumeList" ItemsSource="{Binding Volumes}" SelectionMode="Single">
+        <ListView ItemsSource="{Binding Volumes}" SelectedItem="{Binding SelectedVolume}" SelectionMode="Single">
             <ListView.View>
                 <GridView>
                     <GridViewColumn Header="Drive" Width="70" DisplayMemberBinding="{Binding RootPath}" />
