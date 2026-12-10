@@ -1,6 +1,52 @@
 ﻿<Window x:Class="SpaceTree.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:SpaceTree.App"
         Height="600" Width="1000">
-    <Grid />
+    <Window.Resources>
+        <local:LevelToIndentConverter x:Key="LevelToIndent" />
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </Window.Resources>
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8">
+            <Button x:Name="ChooseFolderButton" Content="Choose folder…" Padding="12,4" Click="ChooseFolder_Click" />
+            <TextBlock x:Name="StatusText" Margin="12,0,0,0" VerticalAlignment="Center" />
+        </StackPanel>
+        <DataGrid x:Name="TreeGrid"
+                  ItemsSource="{Binding Rows}"
+                  AutoGenerateColumns="False"
+                  EnableRowVirtualization="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  CanUserSortColumns="False"
+                  IsReadOnly="True"
+                  HeadersVisibility="Column"
+                  GridLinesVisibility="None">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Header="Name" Width="*">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Margin="{Binding Level, Converter={StaticResource LevelToIndent}}">
+                                <Border Width="20">
+                                    <ToggleButton Width="16" Height="16" Padding="0" Focusable="False"
+                                                  Content="›"
+                                                  IsChecked="{Binding IsExpanded, Mode=OneWay}"
+                                                  Visibility="{Binding HasChildren, Converter={StaticResource BoolToVisibility}}"
+                                                  Click="ExpandToggle_Click" />
+                                </Border>
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Size on Disk" Width="120" Binding="{Binding SizeOnDiskText}">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="HorizontalAlignment" Value="Right" />
+                            <Setter Property="Margin" Value="0,0,6,0" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
 </Window>
