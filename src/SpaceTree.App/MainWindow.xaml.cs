@@ -20,6 +20,7 @@ public partial class MainWindow : Window
 
     private readonly IScanner _scanner = new WalkScanner();
     private readonly DispatcherTimer _applyTimer;
+    private readonly Stopwatch _scanStopwatch = new();
 
     public MainWindow()
     {
@@ -47,15 +48,11 @@ public partial class MainWindow : Window
         // The Volume picker (#7) fills in real Volume details; a folder Scan only needs the path for now.
         var folder = dialog.FolderName;
         var volume = new VolumeInfo(Path.GetPathRoot(folder) ?? folder, "", "", VolumeKind.Unknown, 0, 0, "");
-        var stopwatch = Stopwatch.StartNew();
+        _scanStopwatch.Restart();
         _applyTimer.Start();
         try
         {
-            var outcome = await viewModel.ScanAsync(_scanner, new ScanRoot(folder, volume));
-            if (outcome.Completed)
-            {
-                StatusText.Text = string.Format(CultureInfo.CurrentCulture, "Scanned in {0:F1} s", stopwatch.Elapsed.TotalSeconds);
-            }
+            await viewModel.ScanAsync(_scanner, new ScanRoot(folder, volume));
         }
         catch (Exception ex)
         {
@@ -76,10 +73,26 @@ public partial class MainWindow : Window
             return;
         }
 
-        viewModel.ApplyPendingRecords(ApplyBudget);
+        try
+        {
+            viewModel.ApplyPendingRecords(ApplyBudget);
+        }
+        catch (Exception ex)
+        {
+            // A scanner bug (say, a repeated Item Id) must not take the window down; the partial tree stays.
+            _applyTimer.Stop();
+            viewModel.CancelScan();
+            StatusText.Text = "Scan failed: " + ex.Message;
+            return;
+        }
+
         if (!viewModel.IsScanning)
         {
             _applyTimer.Stop();
+            if (viewModel.Status == ScanStatus.Completed)
+            {
+                StatusText.Text = string.Format(CultureInfo.CurrentCulture, "Scanned in {0:F1} s", _scanStopwatch.Elapsed.TotalSeconds);
+            }
         }
     }
 
@@ -87,6 +100,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
+        _applyTimer.Stop();
         ViewModel?.CancelScan();
         base.OnClosing(e);
     }

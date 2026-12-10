@@ -32,7 +32,8 @@ public sealed class WalkScanner : IScanner
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(sink);
-        return new Walk(root, sink, progress, _workerCount).RunAsync(ct);
+        // Even resolving the Scan Root can block (a sleeping disk, an unreachable share), so none of it runs on the caller's thread.
+        return Task.Run(() => new Walk(root, sink, progress, _workerCount).RunAsync(ct), CancellationToken.None);
     }
 
     /// <summary>The state one Scan's workers share.</summary>
@@ -148,8 +149,8 @@ public sealed class WalkScanner : IScanner
                 }
             }
 
-            var itemsFound = Interlocked.Add(ref _itemsFound, found);
-            ReportProgress(itemsFound, folder.Path);
+            Interlocked.Add(ref _itemsFound, found);
+            ReportProgress(folder.Path);
         }
 
         private void Enqueue(PendingFolder folder)
@@ -160,7 +161,7 @@ public sealed class WalkScanner : IScanner
         }
 
         /// <summary>Reports at most once per <see cref="ProgressInterval"/>, from whichever worker gets there first.</summary>
-        private void ReportProgress(long itemsFound, string currentPath)
+        private void ReportProgress(string currentPath)
         {
             if (progress is null)
             {
@@ -176,7 +177,8 @@ public sealed class WalkScanner : IScanner
 
             if (Interlocked.CompareExchange(ref _lastProgressTimestamp, now, last) == last)
             {
-                progress.Report(new ScanProgress(itemsFound, currentPath));
+                // Read after winning the interval, so a later report never shows a smaller count than an earlier one.
+                progress.Report(new ScanProgress(Interlocked.Read(ref _itemsFound), currentPath));
             }
         }
     }

@@ -28,6 +28,11 @@ public sealed class ItemTreeBuilder
             throw new InvalidOperationException($"Item Id {record.Id} was added twice.");
         }
 
+        if (record.ParentId == 0 && _root is not null)
+        {
+            throw new InvalidOperationException($"Items {_root.Id} and {record.Id} both claim to be the Scan Root.");
+        }
+
         var item = new Item(record);
         _itemsById.Add(record.Id, item);
 
@@ -41,11 +46,6 @@ public sealed class ItemTreeBuilder
 
         if (record.ParentId == 0)
         {
-            if (_root is not null)
-            {
-                throw new InvalidOperationException($"Items {_root.Id} and {record.Id} both claim to be the Scan Root.");
-            }
-
             _root = item;
         }
         else if (_itemsById.TryGetValue(record.ParentId, out var parent) && parent.IsFolder)
@@ -78,7 +78,12 @@ public sealed class ItemTreeBuilder
     {
         if (_tree is not null)
         {
-            SortChangedFolders();
+            // Sorted without being forgotten: SortChangedFolders still reports them to the view model.
+            foreach (var folder in _changedFolders)
+            {
+                folder.SortChildren();
+            }
+
             return _tree;
         }
 

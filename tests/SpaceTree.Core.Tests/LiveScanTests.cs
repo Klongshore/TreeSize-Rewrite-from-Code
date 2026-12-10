@@ -276,6 +276,25 @@ public sealed class LiveScanTests
         await Assert.ThrowsExactlyAsync<IOException>(() => scan);
         viewModel.ApplyPendingRecords(NoLimit);
         Assert.AreEqual(ScanStatus.Cancelled, viewModel.Status);
+        Assert.AreEqual("Scan failed: results incomplete", viewModel.Banner);
+    }
+
+    [TestMethod]
+    public async Task given_scanner_finished_with_records_still_queued_when_cancelled_then_the_scan_stops_without_applying_them()
+    {
+        var (viewModel, scanner, scan) = StartScan();
+        scanner.Add(Folder(1, 0, @"C:"), File(2, 1, "a.txt", 1));
+        viewModel.ApplyPendingRecords(NoLimit);
+        scanner.Add(File(3, 1, "b.txt", 1));
+        scanner.Finish(completed: true);
+        await scan;
+
+        viewModel.CancelScan();
+        var changed = viewModel.ApplyPendingRecords(NoLimit);
+
+        Assert.IsFalse(changed);
+        Assert.AreEqual(ScanStatus.Cancelled, viewModel.Status);
+        CollectionAssert.AreEqual(new[] { @"C:", "a.txt" }, Names(viewModel));
     }
 
     /// <summary>A tree of random depth and width, shuffled so parents often arrive after their children.</summary>

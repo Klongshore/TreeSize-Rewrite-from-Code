@@ -65,7 +65,9 @@ public sealed class TreeViewModel : ObservableObject
     public bool IsScanning => Status == ScanStatus.Scanning;
 
     /// <summary>A warning to show above the tree, or null when there is none.</summary>
-    public string? Banner => Status == ScanStatus.Cancelled ? "Scan cancelled: results incomplete" : null;
+    public string? Banner => Status != ScanStatus.Cancelled ? null
+        : _scannerTask?.IsFaulted == true ? "Scan failed: results incomplete"
+        : "Scan cancelled: results incomplete";
 
     /// <summary>Items the Scan has found so far.</summary>
     public long ItemsFound
@@ -132,7 +134,7 @@ public sealed class TreeViewModel : ObservableObject
         return await _scannerTask.ConfigureAwait(false);
     }
 
-    /// <summary>Asks the running Scan to stop. The rows found so far stay.</summary>
+    /// <summary>Asks the running Scan to stop; records it found but not yet applied are dropped. The rows shown so far stay.</summary>
     public void CancelScan() => _cancellation?.Cancel();
 
     /// <summary>
@@ -149,6 +151,17 @@ public sealed class TreeViewModel : ObservableObject
 
         // Read before draining: if the scanner had ended, an empty queue afterwards means every record is applied.
         var scannerEnded = _scannerTask?.IsCompleted == true;
+        if (scannerEnded && Status == ScanStatus.Scanning && _cancellation!.IsCancellationRequested)
+        {
+            // Cancelled while the last records were still queued: stop here and keep the tree as it is.
+            while (_sink.TryTake(out _))
+            {
+            }
+
+            EndScan(ScanStatus.Cancelled);
+            return false;
+        }
+
         var started = Stopwatch.GetTimestamp();
         var applied = 0;
         var drained = false;
@@ -177,10 +190,9 @@ public sealed class TreeViewModel : ObservableObject
         ShowLatestProgress();
         if (scannerEnded && drained && Status == ScanStatus.Scanning)
         {
-            ItemsFound = _recordsApplied;
-            Status = _scannerTask!.IsCompletedSuccessfully && _scannerTask.Result.Completed
+            EndScan(_scannerTask!.IsCompletedSuccessfully && _scannerTask.Result.Completed
                 ? ScanStatus.Completed
-                : ScanStatus.Cancelled;
+                : ScanStatus.Cancelled);
         }
 
         return applied > 0;
@@ -328,6 +340,14 @@ public sealed class TreeViewModel : ObservableObject
         }
 
         return end;
+    }
+
+    private void EndScan(ScanStatus status)
+    {
+        ShowLatestProgress();
+        ItemsFound = _recordsApplied;
+        CurrentPath = null;
+        Status = status;
     }
 
     private void ShowLatestProgress()
