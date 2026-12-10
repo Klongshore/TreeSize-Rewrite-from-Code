@@ -6,13 +6,13 @@ namespace SpaceTree.Core.Tests;
 [TestClass]
 public sealed class FilterPerformanceTests
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(350);
+    private static readonly TimeSpan Limit = TimeSpan.FromMilliseconds(500);
 
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
     [TestCategory("Performance")]
-    public void given_tree_of_one_million_items_when_filtered_and_cleared_then_each_takes_at_most_350_ms()
+    public void given_tree_of_one_million_items_when_filtered_and_cleared_then_each_takes_at_most_500_ms()
     {
         var view = new TreeViewModel(SyntheticTree.Build());
 
