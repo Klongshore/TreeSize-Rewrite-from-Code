@@ -54,7 +54,7 @@ public sealed class TreeViewModel : ObservableObject
             end++;
         }
 
-        // Remove from the end of the block so fewer rows shift per removal.
+        // One removal per row: fine for now; a range-capable collection can replace this if large collapses get slow.
         for (var i = end - 1; i > index; i--)
         {
             Rows.RemoveAt(i);

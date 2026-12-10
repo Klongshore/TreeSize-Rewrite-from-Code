@@ -30,9 +30,28 @@ public sealed class Item
     /// <summary>The Item's own name; for the Scan Root, its full path.</summary>
     public string Name { get; }
 
-    public string FullPath => Parent is null
-        ? Name
-        : Parent.FullPath.EndsWith('\\') ? Parent.FullPath + Name : Parent.FullPath + '\\' + Name;
+    /// <summary>The Scan Root's path joined with every Name below it, built by walking up the parents.</summary>
+    public string FullPath
+    {
+        get
+        {
+            if (Parent is null)
+            {
+                return Name;
+            }
+
+            var names = new List<string>();
+            var item = this;
+            for (; item.Parent is not null; item = item.Parent)
+            {
+                names.Add(item.Name);
+            }
+
+            names.Reverse();
+            var below = string.Join('\\', names);
+            return item.Name.EndsWith('\\') ? item.Name + below : item.Name + '\\' + below;
+        }
+    }
 
     /// <summary>The Item's own allocation as reported by the scanner (0 for folders).</summary>
     public long OwnSizeOnDisk { get; }

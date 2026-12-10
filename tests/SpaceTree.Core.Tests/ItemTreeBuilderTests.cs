@@ -168,6 +168,25 @@ public sealed class ItemTreeBuilderTests
     }
 
     [TestMethod]
+    public void given_deeply_nested_item_when_full_path_read_then_it_is_built_from_every_parent()
+    {
+        var records = new List<ItemRecord> { Folder(1, 0, @"C:\") };
+        for (ulong id = 2; id <= 200; id++)
+        {
+            records.Add(Folder(id, id - 1, "d"));
+        }
+
+        var tree = Build(records);
+        var deepest = tree.Root;
+        while (deepest.Children is [var only, ..])
+        {
+            deepest = only;
+        }
+
+        Assert.AreEqual(@"C:\" + string.Join('\\', Enumerable.Repeat("d", 199)), deepest.FullPath);
+    }
+
+    [TestMethod]
     public void given_no_scan_root_when_built_then_throws()
     {
         var builder = new ItemTreeBuilder();

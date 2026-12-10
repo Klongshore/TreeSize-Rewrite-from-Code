@@ -14,16 +14,27 @@ public static class SizeFormatter
             return bytes.ToString(CultureInfo.CurrentCulture) + " bytes";
         }
 
-        double value = bytes;
-        var unit = -1;
-        do
+        double value = bytes / 1024.0;
+        var unit = 0;
+        while (true)
         {
-            value /= 1024;
-            unit++;
-        }
-        while (value >= 1024 && unit < Units.Length - 1);
+            // Choose decimals from the rounded value, so 9.995 shows as "10.0", not "10.00".
+            var decimals = value < 10 ? 2 : value < 100 ? 1 : 0;
+            var rounded = Math.Round(value, decimals);
+            if (decimals == 2 && rounded >= 10 || decimals == 1 && rounded >= 100)
+            {
+                rounded = Math.Round(value, --decimals);
+            }
 
-        var format = value < 10 ? "F2" : value < 100 ? "F1" : "F0";
-        return value.ToString(format, CultureInfo.CurrentCulture) + " " + Units[unit];
+            // 1023.9 KB rounds to 1024 KB, which is shown as 1.00 MB.
+            if (rounded >= 1024 && unit < Units.Length - 1)
+            {
+                value /= 1024;
+                unit++;
+                continue;
+            }
+
+            return rounded.ToString("F" + decimals, CultureInfo.CurrentCulture) + " " + Units[unit];
+        }
     }
 }
