@@ -103,7 +103,11 @@ public sealed record JournalInfo(ulong JournalId, long FirstUsn, long NextUsn);
 /// <summary>The files the change journal recorded changes for between two positions.</summary>
 /// <param name="FileIds">Each changed file's reference, once.</param>
 /// <param name="CreatedFileIds">The files among them that were created in that time.</param>
-public sealed record JournalChanges(IReadOnlyList<ulong> FileIds, IReadOnlySet<ulong> CreatedFileIds);
+/// <param name="ParentFileIds">
+/// The folders those files were in (as the journal records say), once each. A folder's own date changes when something in
+/// it is created, deleted or renamed, which the journal doesn't record for the folder itself. Null for none.
+/// </param>
+public sealed record JournalChanges(IReadOnlyList<ulong> FileIds, IReadOnlySet<ulong> CreatedFileIds, IReadOnlyList<ulong>? ParentFileIds = null);
 
 /// <summary>
 /// An NTFS Volume's change journal and Master File Table, as a Catch-up reads them. Implemented in SpaceTree.Scanners;

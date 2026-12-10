@@ -345,6 +345,8 @@ public sealed class TreeViewModel : ObservableObject
             throw new InvalidOperationException("A Catch-up needs a finished tree.");
         }
 
+        // Only a Catch-up that changes the rows has a scroll position to restore.
+        ScrollToPath = null;
         var view = SaveView();
         var result = CatchUpReconciler.Apply(tree, states, createdFileIds);
         if (result.TreeChanged)

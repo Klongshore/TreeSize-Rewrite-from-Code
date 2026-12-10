@@ -166,7 +166,8 @@ public sealed class CatchUpCoordinator
             return null;
         }
 
-        var fileIds = changed.FileIds.Where(id => !FileStateFactory.IsMetadataFile(id)).ToList();
+        // The folders the files were in come along: their own date changed when a file in them was created, deleted or renamed.
+        var fileIds = changed.FileIds.Concat(changed.ParentFileIds ?? []).Distinct().Where(id => !FileStateFactory.IsMetadataFile(id)).ToList();
         var states = fileIds.Count == 0 ? [] : journal.ReadStates(fileIds);
         return new Changes(states, changed.CreatedFileIds, new JournalPosition(info.JournalId, info.NextUsn));
     }

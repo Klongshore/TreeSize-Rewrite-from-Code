@@ -111,6 +111,35 @@ public sealed class IndexStoreTests
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
+    public void given_saved_index_when_only_the_header_is_read_then_it_matches_and_the_index_is_not_marked_used(bool withJournal)
+    {
+        var header = Header(withJournal ? new JournalPosition(0xDEAD_BEEF_0000_0001, 123_456_789_012) : null);
+        var store = CreateStore();
+        store.Save(Build(Sample), header);
+        File.SetLastWriteTimeUtc(IndexPath(Key), Start.UtcDateTime.AddDays(-3));
+        _now = Start.AddDays(10);
+
+        Assert.IsTrue(store.TryReadHeader(Key, out var read));
+
+        Assert.AreEqual(header, read);
+        Assert.AreEqual(Start.UtcDateTime.AddDays(-3), File.GetLastWriteTimeUtc(IndexPath(Key)));
+    }
+
+    [TestMethod]
+    public void given_no_index_or_a_bad_one_when_only_the_header_is_read_then_it_fails_without_deleting_anything()
+    {
+        var store = CreateStore();
+        Assert.IsFalse(store.TryReadHeader(Key, out _));
+
+        File.WriteAllBytes(IndexPath(Key), [1, 2, 3]);
+
+        Assert.IsFalse(store.TryReadHeader(Key, out _));
+        Assert.IsTrue(File.Exists(IndexPath(Key)));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
     public void given_saved_index_when_loaded_then_header_matches(bool withJournal)
     {
         var header = Header(withJournal ? new JournalPosition(0xDEAD_BEEF_0000_0001, 123_456_789_012) : null);

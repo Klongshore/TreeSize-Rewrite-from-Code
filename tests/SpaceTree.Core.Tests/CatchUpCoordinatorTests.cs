@@ -182,6 +182,24 @@ public sealed class CatchUpCoordinatorTests
     }
 
     [TestMethod]
+    public async Task given_changed_files_when_caught_up_then_the_folders_they_were_in_are_read_too_so_folder_dates_follow()
+    {
+        var view = StaleView();
+        var later = Modified.AddDays(3);
+        _journal.Setup(j => j.ReadChanges(It.IsAny<JournalPosition>(), It.IsAny<long>()))
+            .Returns(new JournalChanges([Old], new HashSet<ulong>(), [Photos, Photos, 11]));
+        IReadOnlyList<ulong>? asked = null;
+        _journal.Setup(j => j.ReadStates(It.IsAny<IReadOnlyList<ulong>>()))
+            .Callback<IReadOnlyList<ulong>>(ids => asked = ids)
+            .Returns([new FileState(Photos, true, [(Root, "Photos")], 0, 0, later, ItemFlags.Folder)]);
+
+        await CreateCoordinator().RunAsync(view, ScanRoot, CancellationToken.None);
+
+        CollectionAssert.AreEqual(new[] { Old, Photos }, asked!.ToArray());
+        Assert.AreEqual(later, view.Tree!.Root.LastModifiedUtc);
+    }
+
+    [TestMethod]
     public async Task given_no_journal_when_caught_up_then_a_full_fast_scan_runs_instead()
     {
         var view = StaleView();

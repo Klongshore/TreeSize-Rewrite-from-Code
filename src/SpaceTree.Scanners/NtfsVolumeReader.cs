@@ -57,25 +57,12 @@ public sealed class NtfsVolumeReader : INtfsVolume, IDisposable
             ? $@"\\.\{char.ToUpperInvariant(volumeRootPath[0])}:"
             : null;
 
+    /// <summary>The raw Volume handle, for the change-journal and file-record reads of a Catch-up.</summary>
+    internal SafeFileHandle Handle => _handle;
+
     /// <summary>The change journal's ID and next USN; null when the Volume has no active journal (one is never created).</summary>
-    public unsafe JournalPosition? QueryJournal()
-    {
-        var output = stackalloc byte[UsnJournalDataV0Length];
-        if (!DeviceIoControl(_handle, FSCTL_QUERY_USN_JOURNAL, null, 0, output, UsnJournalDataV0Length, out _, 0))
-        {
-            var error = Marshal.GetLastPInvokeError();
-            if (error is ERROR_JOURNAL_NOT_ACTIVE or ERROR_JOURNAL_DELETE_IN_PROGRESS)
-            {
-                return null;
-            }
-
-            throw ToException(error, "Can't query the change journal");
-        }
-
-        // USN_JOURNAL_DATA_V0: UsnJournalID at 0, FirstUsn at 8, NextUsn at 16.
-        var journal = new ReadOnlySpan<byte>(output, UsnJournalDataV0Length);
-        return new JournalPosition(BinaryPrimitives.ReadUInt64LittleEndian(journal), BinaryPrimitives.ReadInt64LittleEndian(journal[16..]));
-    }
+    public JournalPosition? QueryJournal() =>
+        new UsnJournalReader(_handle).Query() is { } info ? new JournalPosition(info.JournalId, info.NextUsn) : null;
 
     public void Read(long offset, Span<byte> destination)
     {
@@ -113,7 +100,7 @@ public sealed class NtfsVolumeReader : INtfsVolume, IDisposable
             VolumeSerialNumber: BinaryPrimitives.ReadUInt64LittleEndian(data));
     }
 
-    private static Exception ToException(int error, string message)
+    internal static Exception ToException(int error, string message)
     {
         var inner = new Win32Exception(error);
         return error == ERROR_ACCESS_DENIED
