@@ -1,7 +1,9 @@
-﻿using System.Diagnostics;
+﻿using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using SpaceTree.Core;
 using SpaceTree.Core.ViewModels;
@@ -11,13 +13,23 @@ namespace SpaceTree.App;
 
 public partial class MainWindow : Window
 {
+    private static readonly TimeSpan ApplyInterval = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The longest each timer tick spends applying records, so the UI thread stays responsive.</summary>
+    private static readonly TimeSpan ApplyBudget = TimeSpan.FromMilliseconds(50);
+
     private readonly IScanner _scanner = new WalkScanner();
+    private readonly DispatcherTimer _applyTimer;
 
     public MainWindow()
     {
         InitializeComponent();
         Title = AppInfo.Name;
+        _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
+        _applyTimer.Tick += ApplyTimer_Tick;
     }
+
+    private TreeViewModel? ViewModel => DataContext as TreeViewModel;
 
     private async void ChooseFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -28,11 +40,22 @@ public partial class MainWindow : Window
         }
 
         ChooseFolderButton.IsEnabled = false;
-        DataContext = null;
-        StatusText.Text = "Scanning…";
+        StatusText.Text = "";
+        var viewModel = new TreeViewModel();
+        DataContext = viewModel;
+
+        // The Volume picker (#7) fills in real Volume details; a folder Scan only needs the path for now.
+        var folder = dialog.FolderName;
+        var volume = new VolumeInfo(Path.GetPathRoot(folder) ?? folder, "", "", VolumeKind.Unknown, 0, 0, "");
+        var stopwatch = Stopwatch.StartNew();
+        _applyTimer.Start();
         try
         {
-            DataContext = await ScanAsync(dialog.FolderName);
+            var outcome = await viewModel.ScanAsync(_scanner, new ScanRoot(folder, volume));
+            if (outcome.Completed)
+            {
+                StatusText.Text = string.Format(CultureInfo.CurrentCulture, "Scanned in {0:F1} s", stopwatch.Elapsed.TotalSeconds);
+            }
         }
         catch (Exception ex)
         {
@@ -44,43 +67,33 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Walk Scans the folder and builds its tree in the background; the view model is created on the UI thread.</summary>
-    private async Task<TreeViewModel?> ScanAsync(string folder)
+    /// <summary>Applies queued records while scanning, and keeps going after the Scan ends until the last are applied.</summary>
+    private void ApplyTimer_Tick(object? sender, EventArgs e)
     {
-        // The Volume picker (#7) fills in real Volume details; a folder Scan only needs the path for now.
-        var volume = new VolumeInfo(Path.GetPathRoot(folder) ?? folder, "", "", VolumeKind.Unknown, 0, 0, "");
-        var sink = new ConcurrentQueueItemSink();
-        var stopwatch = Stopwatch.StartNew();
-        var outcome = await _scanner.ScanAsync(new ScanRoot(folder, volume), sink, progress: null, CancellationToken.None);
-        if (!outcome.Completed)
+        if (ViewModel is not { } viewModel)
         {
-            StatusText.Text = "Scan cancelled";
-            return null;
+            _applyTimer.Stop();
+            return;
         }
 
-        var (tree, count) = await Task.Run(() =>
+        viewModel.ApplyPendingRecords(ApplyBudget);
+        if (!viewModel.IsScanning)
         {
-            // The tree is single-threaded: only this task touches it until it is handed to the UI thread.
-            var builder = new ItemTreeBuilder();
-            var added = 0;
-            while (sink.Records.TryDequeue(out var record))
-            {
-                builder.Add(record);
-                added++;
-            }
+            _applyTimer.Stop();
+        }
+    }
 
-            return (builder.Build(), added);
-        });
+    private void Cancel_Click(object sender, RoutedEventArgs e) => ViewModel?.CancelScan();
 
-        stopwatch.Stop();
-        StatusText.Text = string.Format(
-            CultureInfo.CurrentCulture, "{0:N0} Items, scanned in {1:F1} s", count, stopwatch.Elapsed.TotalSeconds);
-        return new TreeViewModel(tree);
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        ViewModel?.CancelScan();
+        base.OnClosing(e);
     }
 
     private void ExpandToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not TreeViewModel tree || sender is not FrameworkElement { DataContext: RowViewModel row })
+        if (ViewModel is not { } tree || sender is not FrameworkElement { DataContext: RowViewModel row })
         {
             return;
         }
