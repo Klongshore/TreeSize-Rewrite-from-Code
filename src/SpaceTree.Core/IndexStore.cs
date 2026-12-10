@@ -91,7 +91,7 @@ public sealed class IndexStore
             writer.Write(item.Name);
             writer.Write(item.OwnSizeOnDisk);
             writer.Write(item.OwnLogicalSize);
-            writer.Write(item.LastModifiedUtc.Ticks);
+            writer.Write(item.OwnLastModifiedUtc.Ticks);
             writer.Write((int)item.Flags);
             count++;
 

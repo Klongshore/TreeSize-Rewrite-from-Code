@@ -25,6 +25,9 @@ public sealed class TreeViewModel : ObservableObject
     private ScanStatus _status;
     private long _itemsFound;
     private string? _currentPath;
+    private SortColumn _sortColumn = SortColumn.SizeOnDisk;
+    private SortDirection _sortDirection = SortDirection.Descending;
+    private IComparer<Item> _order = ItemOrder.Default;
 
     /// <summary>An empty view, ready for <see cref="ScanAsync"/>.</summary>
     public TreeViewModel()
@@ -47,6 +50,19 @@ public sealed class TreeViewModel : ObservableObject
 
     /// <summary>Visible rows, in display order.</summary>
     public ObservableCollection<RowViewModel> Rows { get; } = [];
+
+    /// <summary>The column the rows are sorted by; Size on Disk until <see cref="SortBy"/> is called.</summary>
+    public SortColumn SortColumn
+    {
+        get => _sortColumn;
+        private set => SetProperty(ref _sortColumn, value);
+    }
+
+    public SortDirection SortDirection
+    {
+        get => _sortDirection;
+        private set => SetProperty(ref _sortDirection, value);
+    }
 
     public ScanStatus Status
     {
@@ -198,6 +214,36 @@ public sealed class TreeViewModel : ObservableObject
         return applied > 0;
     }
 
+    /// <summary>
+    /// Sorts every level by <paramref name="column"/>: a new column starts descending (Name ascending), the same
+    /// column again flips the direction. The visible rows are reordered in place, so the same rows stay expanded.
+    /// </summary>
+    public void SortBy(SortColumn column)
+    {
+        if (column == SortColumn)
+        {
+            SortDirection = SortDirection == SortDirection.Ascending ? SortDirection.Descending : SortDirection.Ascending;
+        }
+        else
+        {
+            SortDirection = column == SortColumn.Name ? SortDirection.Ascending : SortDirection.Descending;
+            SortColumn = column;
+        }
+
+        _order = (SortColumn, SortDirection) == (SortColumn.SizeOnDisk, SortDirection.Descending)
+            ? ItemOrder.Default
+            : ItemOrder.For(SortColumn, SortDirection);
+
+        // Each update only reorders rows below the one being updated, so one pass sees every expanded row.
+        for (var i = 0; i < Rows.Count; i++)
+        {
+            if (Rows[i].IsExpanded)
+            {
+                UpdateChildRows(i);
+            }
+        }
+    }
+
     /// <summary>Inserts the row's sorted children directly below it. Does nothing if it has none or is already expanded.</summary>
     public void Expand(RowViewModel row)
     {
@@ -208,7 +254,7 @@ public sealed class TreeViewModel : ObservableObject
         }
 
         var index = IndexOf(row);
-        foreach (var child in row.Item.Children!)
+        foreach (var child in SortedChildren(row.Item))
         {
             Rows.Insert(++index, new RowViewModel(child, row.Level + 1));
         }
@@ -272,6 +318,12 @@ public sealed class TreeViewModel : ObservableObject
             var row = Rows[i];
             if (!changed.Contains(row.Item))
             {
+                // A sibling of a changed Item keeps its size, but its share of the grown parent changes.
+                if (row.Item.Parent is { } parent && changed.Contains(parent))
+                {
+                    row.NotifyPercentOfParentChanged();
+                }
+
                 continue;
             }
 
@@ -302,7 +354,7 @@ public sealed class TreeViewModel : ObservableObject
         }
 
         var position = parentIndex + 1;
-        foreach (var child in parent.Item.Children!)
+        foreach (var child in SortedChildren(parent.Item))
         {
             if (!shown.Contains(child))
             {
@@ -327,6 +379,23 @@ public sealed class TreeViewModel : ObservableObject
 
             position += blockLength;
         }
+    }
+
+    /// <summary>
+    /// A folder's children in the chosen order. The tree keeps them in <see cref="ItemOrder.Default"/> order,
+    /// so only another order needs a sorted copy.
+    /// </summary>
+    private IReadOnlyList<Item> SortedChildren(Item folder)
+    {
+        var children = folder.Children!;
+        if (ReferenceEquals(_order, ItemOrder.Default))
+        {
+            return children;
+        }
+
+        var sorted = children.ToArray();
+        Array.Sort(sorted, _order);
+        return sorted;
     }
 
     /// <summary>The index just past the row at <paramref name="index"/> and all of its visible descendants.</summary>

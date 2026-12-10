@@ -107,4 +107,62 @@ public sealed class RowViewModelTests
         Assert.IsNull(Row(viewModel, "same.bin").HardLinkCountedUnder);
         Assert.IsNull(Row(viewModel, "same.bin").HardLinkToolTip);
     }
+
+    [TestMethod]
+    public void given_items_when_shown_then_logical_size_uses_the_size_format_with_the_same_prefixes()
+    {
+        var viewModel = CreateViewModel();
+
+        Assert.AreEqual("68.4 KB", Row(viewModel, "cloud.docx").LogicalSizeText);
+        Assert.AreEqual(70_000, Row(viewModel, "cloud.docx").LogicalSize);
+        Assert.AreEqual("≥ 0 bytes", Row(viewModel, "Users").LogicalSizeText);
+        Assert.AreEqual("?", Row(viewModel, "Locked").LogicalSizeText);
+    }
+
+    [TestMethod]
+    public void given_items_when_shown_then_percent_of_parent_has_one_decimal_and_a_percent_sign()
+    {
+        var viewModel = CreateViewModel();
+
+        Assert.AreEqual("100.0 %", Row(viewModel, @"C:\").PercentOfParentText);
+        Assert.AreEqual(100.0, Row(viewModel, "Data").PercentOfParent, 1e-9);
+        Assert.AreEqual("100.0 %", Row(viewModel, "Data").PercentOfParentText);
+        Assert.AreEqual("0.0 %", Row(viewModel, "Users").PercentOfParentText);
+        Assert.AreEqual("0.0 %", Row(viewModel, "big.bin").PercentOfParentText, "its parent's size is 0");
+    }
+
+    [TestMethod]
+    public void given_items_when_shown_then_counts_are_blank_for_files_unknown_for_unreadable_and_at_least_for_lower_bounds()
+    {
+        var viewModel = CreateViewModel();
+
+        Assert.AreEqual("2|1", $"{Row(viewModel, "Data").FilesText}|{Row(viewModel, "Data").FoldersText}");
+        Assert.AreEqual("≥ 3|≥ 4", $"{Row(viewModel, @"C:\").FilesText}|{Row(viewModel, @"C:\").FoldersText}");
+        Assert.AreEqual("?|?", $"{Row(viewModel, "Locked").FilesText}|{Row(viewModel, "Locked").FoldersText}");
+        Assert.AreEqual("|", $"{Row(viewModel, "big.bin").FilesText}|{Row(viewModel, "big.bin").FoldersText}");
+        Assert.AreEqual(2, Row(viewModel, "Data").Files);
+        Assert.AreEqual(1, Row(viewModel, "Data").Folders);
+    }
+
+    [TestMethod]
+    public void given_large_counts_when_shown_then_they_are_grouped_in_the_current_culture()
+    {
+        var builder = new ItemTreeBuilder();
+        builder.Add(new ItemRecord(1, 0, @"C:\", 0, 0, Modified, ItemFlags.Folder, 0));
+        for (ulong id = 2; id < 1_202; id++)
+        {
+            builder.Add(new ItemRecord(id, 1, $"f{id}", 0, 0, Modified, ItemFlags.None, 0));
+        }
+
+        Assert.AreEqual("1,200", new TreeViewModel(builder.Build()).Rows[0].FilesText);
+    }
+
+    [TestMethod]
+    public void given_item_when_shown_then_last_modified_is_local_time_in_the_short_culture_format()
+    {
+        var row = Row(CreateViewModel(), "Data");
+
+        Assert.AreEqual(Modified.ToLocalTime(), row.LastModified);
+        Assert.AreEqual(Modified.ToLocalTime().ToString("g", CultureInfo.InvariantCulture), row.LastModifiedText);
+    }
 }
