@@ -33,6 +33,9 @@
             <!-- DataContext is the ViewPaneViewModel, set in the constructor; enabled once the pane has a tab. -->
             <MenuItem x:Name="SidePaneMenuItem" Header="_Side pane" IsCheckable="True" InputGestureText="Ctrl+Shift+P"
                       IsChecked="{Binding IsOpen, Mode=TwoWay}" />
+            <!-- DataContext is the LiveUpdates, set in the constructor; its tooltip says why it is disabled. -->
+            <MenuItem x:Name="LiveUpdatesMenuItem" Header="_Live updates" IsCheckable="True" ToolTipService.ShowOnDisabled="True"
+                      IsChecked="{Binding IsEnabled, Mode=TwoWay}" IsEnabled="{Binding IsAvailable}" />
         </MenuItem>
         <MenuItem Header="_Help">
             <MenuItem Header="_About" Click="About_Click" />
@@ -49,6 +52,10 @@
         <StatusBar DockPanel.Dock="Bottom">
             <StatusBarItem>
                 <TextBlock Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis" />
+            </StatusBarItem>
+            <StatusBarItem>
+                <TextBlock x:Name="LiveIndicator" Text="● Live" Visibility="Collapsed"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
             </StatusBarItem>
             <StatusBarItem HorizontalAlignment="Right">
                 <Button Content="Cancel" Padding="12,2" Click="Cancel_Click"
