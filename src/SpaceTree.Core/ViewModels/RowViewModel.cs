@@ -8,6 +8,7 @@ public sealed class RowViewModel : ObservableObject
 {
     private bool _isExpanded;
     private bool _isRefreshing;
+    private string? _matchCountText;
 
     internal RowViewModel(Item item, int level)
     {
@@ -34,6 +35,13 @@ public sealed class RowViewModel : ObservableObject
     {
         get => _isRefreshing;
         internal set => SetProperty(ref _isRefreshing, value);
+    }
+
+    /// <summary>"(3 matches)" or "(1 match)" for a folder while a Filter finds too many matches to expand; otherwise null.</summary>
+    public string? MatchCountText
+    {
+        get => _matchCountText;
+        internal set => SetProperty(ref _matchCountText, value);
     }
 
     public bool HasChildren => Item.Children is { Count: > 0 };

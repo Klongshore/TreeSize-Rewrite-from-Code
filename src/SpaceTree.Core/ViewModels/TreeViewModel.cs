@@ -9,7 +9,7 @@ namespace SpaceTree.Core.ViewModels;
 /// The Item tree flattened into the list of currently visible rows, for a virtualised grid.
 /// Either shows a finished tree, or runs a Scan whose records the UI thread applies with <see cref="ApplyPendingRecords"/>.
 /// </summary>
-public sealed class TreeViewModel : ObservableObject
+public sealed partial class TreeViewModel : ObservableObject
 {
     /// <summary>How many records are applied between checks of the time budget.</summary>
     private const int RecordsPerBudgetCheck = 256;
@@ -39,15 +39,17 @@ public sealed class TreeViewModel : ObservableObject
     private SortDirection _sortDirection = SortDirection.Descending;
     private IComparer<Item> _order = ItemOrder.Default;
 
-    /// <summary>An empty view, ready for <see cref="ScanAsync"/>.</summary>
-    public TreeViewModel()
+    /// <summary>An empty view, ready for <see cref="ScanAsync"/>. <paramref name="time"/> paces re-applying a Filter (the system clock when null).</summary>
+    public TreeViewModel(TimeProvider? time = null)
     {
+        InitializeFilter(time);
     }
 
     /// <summary>A view of a finished tree.</summary>
-    public TreeViewModel(ItemTree tree)
+    public TreeViewModel(ItemTree tree, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
+        InitializeFilter(time);
         ShowRoot(tree);
     }
 
@@ -175,7 +177,12 @@ public sealed class TreeViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        // TODO(#17): if the Filter hides the Item, clear the Filter first.
+        // A Filter that hides the Item would make it unreachable: drop the Filter first.
+        if (_filterResult is { } filtered && !filtered.Visible.Contains(item))
+        {
+            SetFilter(null);
+        }
+
         var ancestors = new List<Item>();
         for (var parent = item.Parent; parent is not null; parent = parent.Parent)
         {
@@ -627,6 +634,15 @@ public sealed class TreeViewModel : ObservableObject
             }
         }
 
+        RestoreSelection(view);
+        ScrollToPath = view.FirstVisible is not null ? Find(tree.Root, view.FirstVisible).Item.FullPath : null;
+    }
+
+    /// <summary>Selects again the rows in <paramref name="view"/> that are shown now.</summary>
+    private void RestoreSelection(ViewPaths view)
+    {
+        var tree = Tree!;
+
         // Thousands of rows can be selected: look rows up by Item rather than searching the list for each.
         var rowsByItem = Rows.ToDictionary(r => r.Item);
         if (view.Selected is not null && Find(tree.Root, view.Selected) is (var selectedItem, Whole: true))
@@ -642,8 +658,6 @@ public sealed class TreeViewModel : ObservableObject
                 SelectedRows.Add(row);
             }
         }
-
-        ScrollToPath = view.FirstVisible is not null ? Find(tree.Root, view.FirstVisible).Item.FullPath : null;
     }
 
     /// <summary>The Names from just below the Scan Root down to <paramref name="item"/>.</summary>
@@ -680,7 +694,8 @@ public sealed class TreeViewModel : ObservableObject
         return (item, true);
     }
 
-    private RowViewModel NewRow(Item item, int level) => new(item, level) { IsRefreshing = _refreshing.Contains(item) };
+    private RowViewModel NewRow(Item item, int level) =>
+        new(item, level) { IsRefreshing = _refreshing.Contains(item), MatchCountText = MatchCountTextFor(item) };
 
     private RowViewModel? RowOf(Item item) => Rows.FirstOrDefault(r => ReferenceEquals(r.Item, item));
 
@@ -876,7 +891,13 @@ public sealed class TreeViewModel : ObservableObject
     /// </summary>
     private IReadOnlyList<Item> SortedChildren(Item folder)
     {
-        var children = folder.Children!;
+        IReadOnlyList<Item> children = folder.Children!;
+        if (_filterResult is { } filter)
+        {
+            // Filtering keeps the order of the children it keeps.
+            children = children.Where(filter.Visible.Contains).ToArray();
+        }
+
         if (ReferenceEquals(_order, ItemOrder.Default))
         {
             return children;

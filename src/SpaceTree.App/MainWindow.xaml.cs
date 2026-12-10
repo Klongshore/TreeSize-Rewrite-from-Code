@@ -35,7 +35,15 @@ public partial class MainWindow : Window
     /// <summary>Shows or hides the right-hand pane (View > Side pane, Ctrl+Shift+P).</summary>
     public static readonly RoutedUICommand ToggleSidePaneCommand = new("Side pane", nameof(ToggleSidePaneCommand), typeof(MainWindow));
 
+    /// <summary>Moves the focus to the Filter box (Ctrl+F).</summary>
+    public static readonly RoutedUICommand FocusFilterCommand = new("Filter", nameof(FocusFilterCommand), typeof(MainWindow));
+
+    /// <summary>How long after the last keystroke the Filter is applied.</summary>
+    private static readonly TimeSpan FilterDelay = TimeSpan.FromMilliseconds(250);
+
     private static readonly GridLength SplitterWidth = new(5);
+
+    private readonly DispatcherTimer _filterTimer = new() { Interval = FilterDelay };
 
     private readonly SettingsStore _settingsStore = new(SettingsFolder);
     private readonly ViewPaneViewModel _pane;
@@ -59,6 +67,7 @@ public partial class MainWindow : Window
         Title = AppInfo.Name;
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
+        _filterTimer.Tick += (_, _) => ApplyFilterNow();
 
         // Each new view model starts in its own sort order (Size on Disk descending): show its arrow. Deferred, because
         // the DataGrid clears every column's arrow when the new Rows reach its ItemsSource, after this event.
