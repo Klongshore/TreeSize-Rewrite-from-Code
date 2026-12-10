@@ -107,12 +107,60 @@ public sealed class LargestFilesViewModelTests
     public void given_count_changed_when_set_then_it_is_saved_and_the_list_recomputed()
     {
         var vm = Create(new TreeViewModel(Sample()), count: 100);
-        vm.Recompute();
+        vm.IsActive = true;
 
         vm.Count = 2;
 
         CollectionAssert.AreEqual(new[] { 2 }, _saved);
         CollectionAssert.AreEqual(new[] { "huge.iso", "big.bin" }, Names(vm));
+    }
+
+    [TestMethod]
+    public void given_inactive_when_count_changes_then_it_is_saved_and_recomputed_on_activation()
+    {
+        var vm = Create(new TreeViewModel(Sample()), count: 100);
+
+        vm.Count = 2;
+
+        CollectionAssert.AreEqual(new[] { 2 }, _saved);
+        Assert.AreEqual(0, vm.Rows.Count);
+        vm.IsActive = true;
+        Assert.AreEqual(2, vm.Rows.Count);
+    }
+
+    [TestMethod]
+    public void given_the_list_clears_the_selection_when_rows_are_replaced_then_surviving_rows_are_selected_again()
+    {
+        var vm = Create(new TreeViewModel(Sample()));
+        vm.Recompute();
+        vm.SelectedRows.Add(vm.Rows[1]);
+        var item = vm.Rows[1].Item;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(LargestFilesViewModel.Rows))
+            {
+                vm.SelectedRows.Clear();
+            }
+        };
+
+        vm.Recompute();
+
+        Assert.AreSame(item, vm.SelectedItems.Single());
+    }
+
+    [TestMethod]
+    public void given_disposed_when_tree_changes_then_nothing_recomputes()
+    {
+        var tree = new TreeViewModel(Sample());
+        var vm = Create(tree);
+        vm.IsActive = true;
+        var rows = vm.Rows;
+        vm.Dispose();
+
+        tree.RemoveItems([tree.Tree!.Root.Children![0].Children![0]]);
+        _time.Advance(TimeSpan.FromSeconds(2));
+
+        Assert.AreSame(rows, vm.Rows);
     }
 
     [TestMethod]

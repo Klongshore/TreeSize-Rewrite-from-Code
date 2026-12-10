@@ -52,6 +52,7 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
     private readonly SynchronizationContext? _context = SynchronizationContext.Current;
     private int _count;
     private bool _isActive;
+    private bool _disposed;
     private bool _isDirty = true;
     private string? _lowerBoundNote;
     private ObservableCollection<LargestFileRow> _rows = [];
@@ -79,7 +80,7 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
     /// <summary>The rows selected in the list; kept in step by the App.</summary>
     public ObservableCollection<LargestFileRow> SelectedRows { get; } = [];
 
-    /// <summary>How many files are listed: 100, 500 or 1000. Setting it saves it and recomputes.</summary>
+    /// <summary>How many files are listed: 100, 500 or 1000. Setting it saves it and recomputes (when inactive, the next activation does).</summary>
     public int Count
     {
         get => _count;
@@ -94,7 +95,7 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
             _count = value;
             OnPropertyChanged();
             _saveCount(value);
-            Recompute();
+            RecomputeIfActive();
         }
     }
 
@@ -157,24 +158,23 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
             }
         }
 
+        // Replacing the rows makes the list drop its selection, which empties SelectedRows too: carry it over afterwards.
         var keep = new HashSet<Item>(SelectedRows.Select(r => r.Item));
+        var still = rows.Where(r => keep.Contains(r.Item)).ToList();
         Rows = rows;
         LowerBoundNote = root is { IsLowerBound: true }
             ? "Some folders couldn't be read, so there may be larger files than these."
             : null;
-        if (SelectedRows.Count > 0)
+        SelectedRows.Clear();
+        foreach (var row in still)
         {
-            var still = rows.Where(r => keep.Contains(r.Item)).ToList();
-            SelectedRows.Clear();
-            foreach (var row in still)
-            {
-                SelectedRows.Add(row);
-            }
+            SelectedRows.Add(row);
         }
     }
 
     public void Dispose()
     {
+        _disposed = true;
         _tree.TreeChanged -= Tree_TreeChanged;
         _throttle.Dispose();
     }
@@ -204,6 +204,11 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
 
     private void RecomputeIfActive()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
         if (_isActive)
         {
             Recompute();
