@@ -7,13 +7,14 @@ namespace SpaceTree.Scanners;
 public static class ScannerChoice
 {
     /// <summary>
-    /// A <see cref="FastScanner"/> when running as administrator on an NTFS Volume with a drive letter, otherwise a
+    /// A <see cref="FastScanner"/> when running as administrator on a local NTFS Volume with a drive letter, otherwise a
     /// <see cref="WalkScanner"/>. Choosing never touches the Volume.
     /// </summary>
     public static IScanner For(VolumeInfo volume, bool isAdministrator)
     {
         ArgumentNullException.ThrowIfNull(volume);
         return isAdministrator
+            && volume.Kind is VolumeKind.Fixed or VolumeKind.Removable
             && string.Equals(volume.FileSystem, "NTFS", StringComparison.OrdinalIgnoreCase)
             && NtfsVolumeReader.DevicePath(volume.RootPath) is not null
             ? new FastScanner()

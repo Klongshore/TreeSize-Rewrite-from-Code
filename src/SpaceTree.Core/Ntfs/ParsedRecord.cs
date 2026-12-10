@@ -36,6 +36,9 @@ public sealed class ParsedRecord
     /// <summary>True when the record holds the unnamed <c>$DATA</c> (resident, or non-resident with StartVcn 0).</summary>
     public bool HasData { get; init; }
 
+    /// <summary>The unnamed <c>$DATA</c> is resident: its bytes live inside the MFT record.</summary>
+    public bool IsResidentData { get; init; }
+
     /// <summary>The unnamed <c>$DATA</c> has the compressed flag (0x0001).</summary>
     public bool IsCompressed { get; init; }
 

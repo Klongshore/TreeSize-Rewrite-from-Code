@@ -44,6 +44,18 @@ public sealed class NtfsFixtureFastScanTests
     }
 
     [TestMethod]
+    public async Task given_a_scan_root_through_a_junction_when_fast_scanned_then_it_falls_back_to_a_walk_scan()
+    {
+        var sink = new RecordingSink();
+
+        var outcome = await new FastScanner().ScanAsync(
+            Root(Path.Combine(_fixturePath, FixtureLayout.Junction)), sink, progress: null, CancellationToken.None);
+
+        Assert.AreEqual(ScanKind.Walk, outcome.Kind);
+        Assert.IsTrue(sink.Records.Any(r => r.Name == "4096.bin"));
+    }
+
+    [TestMethod]
     public async Task given_a_folder_as_scan_root_when_fast_scanned_then_only_that_folder_and_its_descendants_are_emitted()
     {
         var linksFolder = Path.Combine(_fixturePath, "links");
@@ -62,6 +74,7 @@ public sealed class NtfsFixtureFastScanTests
         var volumeRoot = NtfsFixture.VolumeRoot();
         Run("fsutil.exe", $"usn createjournal m=33554432 a=4194304 {volumeRoot.TrimEnd('\\')}");
         var expectedJournalId = QueryJournalId(volumeRoot);
+        File.WriteAllText(Path.Combine(volumeRoot, "journal-change.txt"), "a change, so the journal's next USN is past 0");
 
         var outcome = await new FastScanner().ScanAsync(Root(_fixturePath), new NullSink(), progress: null, CancellationToken.None);
 
@@ -113,6 +126,7 @@ public sealed class NtfsFixtureFastScanTests
         var sink = new RecordingSink();
         var outcome = await scanner.ScanAsync(Root(scanRootPath), sink, progress: null, CancellationToken.None);
         Assert.IsTrue(outcome.Completed);
+        Assert.AreEqual(scanner is FastScanner ? ScanKind.Fast : ScanKind.Walk, outcome.Kind, "The Fast Scan fell back to a Walk Scan.");
 
         var builder = new ItemTreeBuilder();
         foreach (var record in sink.Records)

@@ -17,14 +17,25 @@ internal sealed class MftMap
     public long MappedClusters { get; }
 
     /// <summary>Decodes every piece (the same piece listed twice counts once) into extents ordered by VCN.</summary>
-    /// <exception cref="InvalidDataException">A piece's runs are malformed.</exception>
-    public static MftMap From(IEnumerable<MftDataPiece> pieces, long bytesPerCluster)
+    /// <param name="skipMalformed">Leave out pieces whose runs are malformed instead of throwing.</param>
+    /// <exception cref="InvalidDataException">A piece's runs are malformed and <paramref name="skipMalformed"/> is false.</exception>
+    public static MftMap From(IEnumerable<MftDataPiece> pieces, long bytesPerCluster, bool skipMalformed = false)
     {
         var extents = new List<(long Vcn, long? Lcn, long Clusters)>();
         foreach (var piece in pieces.DistinctBy(p => p.StartVcn))
         {
+            IReadOnlyList<DataRun> runs;
+            try
+            {
+                runs = DataRunDecoder.Decode(piece.Runs);
+            }
+            catch (InvalidDataException) when (skipMalformed)
+            {
+                continue;
+            }
+
             var vcn = piece.StartVcn;
-            foreach (var run in DataRunDecoder.Decode(piece.Runs))
+            foreach (var run in runs)
             {
                 extents.Add((vcn, run.Lcn, run.ClusterCount));
                 vcn += run.ClusterCount;
@@ -51,6 +62,20 @@ internal sealed class MftMap
         }
     }
 
-    /// <summary>True when every byte of MFT bytes [start, end) is mapped.</summary>
-    public bool Covers(long start, long end) => Locate(start, end).Sum(part => part.To - part.From) >= end - start;
+    /// <summary>True when every byte of MFT bytes [start, end) is mapped (overlapping extents don't hide a gap).</summary>
+    public bool Covers(long start, long end)
+    {
+        var coveredTo = start;
+        foreach (var (from, to, _) in Locate(start, end).OrderBy(part => part.From))
+        {
+            if (from > coveredTo)
+            {
+                return false;
+            }
+
+            coveredTo = Math.Max(coveredTo, to);
+        }
+
+        return coveredTo >= end;
+    }
 }

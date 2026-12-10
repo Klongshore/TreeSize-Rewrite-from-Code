@@ -146,6 +146,42 @@ public sealed class MftScanTests
         Assert.IsFalse(Scan(volume).Any(r => r.Id == Ref(40)));
     }
 
+    [TestMethod]
+    public void given_file_reference_with_bit_63_set_when_a_hard_link_gets_a_synthetic_id_then_ids_stay_unique()
+    {
+        // Record 30 with sequence number 0x8000 has file reference 0x8000_0000_0000_001E, the 30th synthetic Id.
+        var builder = new FakeNtfsVolumeBuilder()
+            .Record(30, new MftRecordBuilder().WithSequenceNumber(0x8000).AddFileName(Ref(Root), "reused.txt"));
+        var linked = new MftRecordBuilder();
+        for (var link = 0; link < 40; link++)
+        {
+            linked.AddFileName(Ref(Root), $"l{link}");
+        }
+
+        var volume = builder.Record(31, linked).WithGeometry(512, 4096, 4096).Build();
+
+        var ids = Scan(volume).Select(r => r.Id).ToArray();
+
+        Assert.HasCount(ids.Length, ids.Distinct().ToArray());
+    }
+
+    [TestMethod]
+    public void given_folder_whose_name_is_in_an_extension_record_when_fast_scanned_then_its_children_are_emitted()
+    {
+        var volume = new FakeNtfsVolumeBuilder()
+            .Record(30, new MftRecordBuilder().AsDirectory()
+                .AddStandardInformation(Modified, FileAttributes.Directory)
+                .AddAttributeList())
+            .Record(40, new MftRecordBuilder().WithBaseRecord(Ref(30)).AddFileName(Ref(Root), "busy"))
+            .File(31, parent: 30, "child.txt")
+            .Build();
+
+        var records = Scan(volume).ToDictionary(r => r.Name);
+
+        Assert.AreEqual(Ref(30), records["child.txt"].ParentId);
+        Assert.AreEqual(Ref(Root), records["busy"].ParentId);
+    }
+
     // --- Flags ---
 
     [TestMethod]
@@ -217,7 +253,7 @@ public sealed class MftScanTests
     }
 
     [TestMethod]
-    public void given_resident_file_when_fast_scanned_then_logical_size_is_its_length_and_size_on_disk_is_zero()
+    public void given_resident_file_when_fast_scanned_then_size_on_disk_is_its_length_rounded_up_to_8_bytes_as_windows_reports_it()
     {
         var volume = new FakeNtfsVolumeBuilder()
             .Record(30, new MftRecordBuilder()
@@ -228,7 +264,7 @@ public sealed class MftScanTests
 
         var file = Scan(volume).Single(r => r.Name == "tiny.txt");
 
-        Assert.AreEqual((0L, 100L), (file.SizeOnDisk, file.LogicalSize));
+        Assert.AreEqual((104L, 100L), (file.SizeOnDisk, file.LogicalSize));
     }
 
     // --- Folder as Scan Root ---
@@ -271,6 +307,19 @@ public sealed class MftScanTests
         Assert.ThrowsExactly<DirectoryNotFoundException>(() => Scan(volume, @"T:\file.txt"));
     }
 
+    [TestMethod]
+    public void given_scan_root_below_a_junction_when_fast_scanned_then_directory_not_found()
+    {
+        var volume = new FakeNtfsVolumeBuilder()
+            .Record(30, new MftRecordBuilder().AsDirectory()
+                .AddFileName(Ref(Root), "junction")
+                .AddReparsePoint(0xA0000003))
+            .Folder(31, parent: 30, "inside")
+            .Build();
+
+        Assert.ThrowsExactly<DirectoryNotFoundException>(() => Scan(volume, @"T:\junction"));
+    }
+
     // --- Reading the MFT ---
 
     [TestMethod]
@@ -302,6 +351,22 @@ public sealed class MftScanTests
         var names = Scan(volume).Select(r => r.Name).ToArray();
 
         CollectionAssert.IsSubsetOf(new[] { "second-extent.txt", "last-extent.txt" }, names);
+    }
+
+    [TestMethod]
+    public void given_corrupt_runs_in_an_mft_extension_record_when_fast_scanned_then_that_piece_is_skipped_and_the_rest_is_read()
+    {
+        var volume = new FakeNtfsVolumeBuilder()
+            .WithRecordCount(64)
+            .WithMftExtentsAt(100, 20, 300, 40)
+            .WithMftRunsInExtensionRecord(15)
+            .Record(16, new MftRecordBuilder()
+                .WithBaseRecord(Ref(0))
+                .AddNonResidentData(0, 0, startVcn: 8, dataRuns: [0x4F, 0x01]))
+            .Folder(24, parent: Root, "first-extent")
+            .Build();
+
+        Assert.IsTrue(Scan(volume).Any(r => r.Name == "first-extent"));
     }
 
     [TestMethod]

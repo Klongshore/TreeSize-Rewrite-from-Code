@@ -226,7 +226,7 @@ public sealed class MftRecordParserTests
     {
         var parsed = Parse(new MftRecordBuilder().AddResidentData(123));
 
-        Assert.AreEqual("True|123|0", $"{parsed.HasData}|{parsed.LogicalSize}|{parsed.SizeOnDisk}");
+        Assert.AreEqual("True|True|123|0", $"{parsed.HasData}|{parsed.IsResidentData}|{parsed.LogicalSize}|{parsed.SizeOnDisk}");
     }
 
     [TestMethod]
@@ -234,7 +234,7 @@ public sealed class MftRecordParserTests
     {
         var parsed = Parse(new MftRecordBuilder().AddNonResidentData(allocatedSize: 12288, dataSize: 10000));
 
-        Assert.AreEqual("True|10000|12288", $"{parsed.HasData}|{parsed.LogicalSize}|{parsed.SizeOnDisk}");
+        Assert.AreEqual("True|False|10000|12288", $"{parsed.HasData}|{parsed.IsResidentData}|{parsed.LogicalSize}|{parsed.SizeOnDisk}");
     }
 
     [TestMethod]

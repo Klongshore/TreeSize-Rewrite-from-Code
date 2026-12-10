@@ -103,7 +103,7 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Walk Scans the Scan Root and builds its tree in the background; the view model is created on the UI thread.</summary>
+    /// <summary>Scans the Scan Root (Fast Scan or Walk Scan, see ScannerChoice) and builds its tree in the background; the view model is created on the UI thread.</summary>
     /// <returns>The tree, or null when the Scan was cancelled.</returns>
     private async Task<TreeViewModel?> ScanAsync(ScanRoot root, CancellationToken ct)
     {

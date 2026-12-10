@@ -27,6 +27,18 @@ public sealed class ScannerChoiceTests
     }
 
     [TestMethod]
+    [DataRow(VolumeKind.Network)]
+    [DataRow(VolumeKind.CdRom)]
+    [DataRow(VolumeKind.Ram)]
+    [DataRow(VolumeKind.Unknown)]
+    public void given_administrator_on_an_ntfs_volume_that_is_not_local_when_choosing_then_walk_scan_is_used(VolumeKind kind)
+    {
+        var mappedShare = Volume(@"Z:\", "NTFS") with { Kind = kind };
+
+        Assert.IsInstanceOfType<WalkScanner>(ScannerChoice.For(mappedShare, isAdministrator: true));
+    }
+
+    [TestMethod]
     [DataRow(@"C:\Mounts\Data\")]
     [DataRow(@"\\server\share\")]
     public void given_administrator_on_ntfs_without_a_drive_letter_when_choosing_then_walk_scan_is_used(string rootPath)

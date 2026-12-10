@@ -37,7 +37,7 @@ public sealed class WalkScanner : IScanner
             }
 
             entries.Clear();
-            var readable = lister.List(folder.Path, entries) == 0;
+            var readable = lister.List(folder.Path, entries, out var ownLastWriteUtc) == 0;
 
             // A folder is reported once we know whether it could be read, so Unreadable is never a second record.
             sink.Add(new ItemRecord(
@@ -46,7 +46,7 @@ public sealed class WalkScanner : IScanner
                 folder.Name,
                 0,
                 0,
-                folder.LastModifiedUtc,
+                ownLastWriteUtc ?? folder.LastModifiedUtc,
                 readable ? ItemFlags.Folder : ItemFlags.Folder | ItemFlags.Unreadable,
                 folder.FileId));
             itemsFound++;

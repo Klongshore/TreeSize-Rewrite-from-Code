@@ -35,16 +35,25 @@ internal sealed class DirectoryLister(string scanRootPath)
     private const int FileIdAt = 96;
     private const int FileNameAt = 104;
 
+    // FILE_BASIC_INFO (winbase.h).
+    private const int FileBasicInfoLength = 40;
+    private const int LastWriteTimeInBasicInfoAt = 16;
+
     private readonly byte[] _buffer = new byte[BufferSize];
     private long? _clusterSize;
 
     /// <summary>Adds the folder's entries (without "." and "..") to <paramref name="entries"/>.</summary>
+    /// <param name="lastWriteUtc">
+    /// The folder's own last write time, read from the folder itself; null when it can't be read. The time in the
+    /// parent's listing can be stale: NTFS updates that copy lazily.
+    /// </param>
     /// <returns>0 on success, otherwise the Win32 error that stopped the listing.</returns>
-    public int List(string folderPath, List<DirectoryEntry> entries)
+    public int List(string folderPath, List<DirectoryEntry> entries, out DateTime? lastWriteUtc)
     {
+        lastWriteUtc = null;
         using var handle = CreateFile(
             ToExtendedPath(folderPath),
-            FILE_LIST_DIRECTORY,
+            FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
             0,
             OPEN_EXISTING,
@@ -55,6 +64,7 @@ internal sealed class DirectoryLister(string scanRootPath)
             return Marshal.GetLastPInvokeError();
         }
 
+        lastWriteUtc = ReadLastWriteTime(handle);
         var error = ListByHandle(handle, entries);
         // Some network and FAT drives reject the by-handle listing; ERROR_INVALID_FUNCTION and
         // ERROR_INVALID_LEVEL come from redirectors and third-party file systems that do the same.
@@ -73,6 +83,14 @@ internal sealed class DirectoryLister(string scanRootPath)
         : path.StartsWith(@"\\.\", StringComparison.Ordinal) ? @"\\?\" + path[4..]
         : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
         : @"\\?\" + path;
+
+    private static unsafe DateTime? ReadLastWriteTime(Microsoft.Win32.SafeHandles.SafeFileHandle handle)
+    {
+        var info = stackalloc byte[FileBasicInfoLength];
+        return GetFileInformationByHandleEx(handle, FileBasicInfo, info, FileBasicInfoLength)
+            ? FromFileTime(BinaryPrimitives.ReadInt64LittleEndian(new ReadOnlySpan<byte>(info + LastWriteTimeInBasicInfoAt, 8)))
+            : null;
+    }
 
     private unsafe int ListByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle handle, List<DirectoryEntry> entries)
     {

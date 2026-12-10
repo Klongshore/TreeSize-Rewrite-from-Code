@@ -67,7 +67,8 @@ internal static class MftReader
             }
 
             // Part of the MFT is mapped only by runs held in extension records of record 0, which are now read.
-            map = MftMap.From(CollectMftPieces(records, recordZero), data.BytesPerCluster);
+            // A corrupt extension record only leaves its part unread.
+            map = MftMap.From(CollectMftPieces(records, recordZero), data.BytesPerCluster, skipMalformed: true);
             if (map.MappedClusters == mappedBefore)
             {
                 return records;  // nothing more can be located; the unmapped records stay unreadable

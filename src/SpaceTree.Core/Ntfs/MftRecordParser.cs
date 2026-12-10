@@ -261,7 +261,7 @@ public static class MftRecordParser
                 return false;
             }
 
-            builder.SetData(logicalSize: value.Length, sizeOnDisk: 0, flags);
+            builder.SetData(logicalSize: value.Length, sizeOnDisk: 0, flags, resident: true);
             return true;
         }
 
@@ -302,7 +302,7 @@ public static class MftRecordParser
             return false;
         }
 
-        builder.SetData(logicalSize: (long)dataSize, sizeOnDisk: (long)sizeOnDisk, flags);
+        builder.SetData(logicalSize: (long)dataSize, sizeOnDisk: (long)sizeOnDisk, flags, resident: false);
         return true;
     }
 
@@ -319,11 +319,13 @@ public static class MftRecordParser
         private long _logicalSize;
         private long _sizeOnDisk;
         private bool _hasData;
+        private bool _residentData;
         private ushort _dataFlags;
 
-        public void SetData(long logicalSize, long sizeOnDisk, ushort flags)
+        public void SetData(long logicalSize, long sizeOnDisk, ushort flags, bool resident)
         {
             _hasData = true;
+            _residentData = resident;
             _logicalSize = logicalSize;
             _sizeOnDisk = sizeOnDisk;
             _dataFlags = flags;
@@ -342,6 +344,7 @@ public static class MftRecordParser
             LogicalSize = _logicalSize,
             SizeOnDisk = _sizeOnDisk,
             HasData = _hasData,
+            IsResidentData = _residentData,
             IsCompressed = (_dataFlags & CompressedFlag) != 0,
             IsSparse = (_dataFlags & SparseFlag) != 0,
             ReparseTag = ReparseTag,

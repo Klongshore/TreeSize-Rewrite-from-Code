@@ -42,7 +42,7 @@ internal sealed class MftItemEmitter
 
     /// <summary>Finds a folder by walking path components down from the root folder (case-insensitive).</summary>
     /// <param name="components">The folder's path below the Volume root; empty for the root folder itself.</param>
-    /// <returns>The folder's record number, or null when there is no such folder.</returns>
+    /// <returns>The folder's record number, or null when there is no such folder or the path goes through a Link.</returns>
     public ulong? ResolveFolder(IReadOnlyList<string> components)
     {
         if (!IsBaseRecord(RootRecord, out _))
@@ -65,7 +65,8 @@ internal sealed class MftItemEmitter
                 }
             }
 
-            if (found is null)
+            // A Link component can't be followed through the MFT (a Walk Scan follows it).
+            if (found is null || IsLink(found.Value, _records[found.Value]!))
             {
                 return null;
             }
@@ -106,7 +107,17 @@ internal sealed class MftItemEmitter
                     continue;
                 }
 
-                var id = first ? fileId : ExtraNameIdBit | ++extraNames;
+                var id = fileId;
+                if (!first)
+                {
+                    // A file reference with a sequence number of 0x8000 or more has bit 63 set too: skip those Ids.
+                    do
+                    {
+                        id = ExtraNameIdBit | ++extraNames;
+                    }
+                    while (IsCurrent(id));
+                }
+
                 first = false;
                 sink.Add(ToItemRecord(number, record, id, parentReference, name, fileId));
             }
@@ -143,7 +154,9 @@ internal sealed class MftItemEmitter
             fileFlags |= ItemFlags.CloudOnly;
         }
 
-        return new ItemRecord(id, parentId, name, data.SizeOnDisk, data.LogicalSize, lastModified, fileFlags, fileId);
+        // Windows reports a resident file's allocation as its length rounded up to 8 bytes; match the Walk Scan.
+        var sizeOnDisk = data.IsResidentData ? (data.LogicalSize + 7) & ~7L : data.SizeOnDisk;
+        return new ItemRecord(id, parentId, name, sizeOnDisk, data.LogicalSize, lastModified, fileFlags, fileId);
     }
 
     /// <summary>True when the Items named in this folder are emitted: it lies at or below the Scan Root, through no Link.</summary>
@@ -162,7 +175,7 @@ internal sealed class MftItemEmitter
         while (state == FolderState.Unknown)
         {
             if (!IsBaseRecord(current, out var record) || !record.IsDirectory || IsLink(current, record) || current < FirstUserRecord
-                || record.Names.Count == 0 || !IsCurrent(record.Names[0].ParentReference))
+                || !NamesOf(current, record).Any() || !IsCurrent(NamesOf(current, record).First().ParentReference))
             {
                 state = FolderState.Excluded;  // also ends every chain at the root folder when the Scan Root is below it
                 break;
@@ -170,7 +183,7 @@ internal sealed class MftItemEmitter
 
             _folderStates[current] = FolderState.Visiting;
             visited.Add(current);
-            current = record.Names[0].ParentReference & MftRecordParser.RecordNumberMask;
+            current = NamesOf(current, record).First().ParentReference & MftRecordParser.RecordNumberMask;
             state = _folderStates[current];
         }
 

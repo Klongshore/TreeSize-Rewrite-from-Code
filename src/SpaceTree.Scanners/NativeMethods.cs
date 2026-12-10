@@ -6,12 +6,14 @@ namespace SpaceTree.Scanners;
 internal static partial class NativeMethods
 {
     public const uint FILE_LIST_DIRECTORY = 0x1;
+    public const uint FILE_READ_ATTRIBUTES = 0x80;
     public const uint FILE_SHARE_READ = 0x1;
     public const uint FILE_SHARE_WRITE = 0x2;
     public const uint FILE_SHARE_DELETE = 0x4;
     public const uint OPEN_EXISTING = 3;
     public const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
 
+    public const int FileBasicInfo = 0;
     public const int FileIdBothDirectoryInfo = 10;
     public const int FileIdBothDirectoryRestartInfo = 11;
 
