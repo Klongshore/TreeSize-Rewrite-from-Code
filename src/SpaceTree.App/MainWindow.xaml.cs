@@ -38,6 +38,11 @@ public partial class MainWindow : Window
         Title = AppInfo.Name;
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
+
+        // Each new view model starts in its own sort order (Size on Disk descending): show its arrow. Deferred, because
+        // the DataGrid clears every column's arrow when the new Rows reach its ItemsSource, after this event.
+        TreeGrid.DataContextChanged += (_, _) => Dispatcher.BeginInvoke(ShowSortArrow, DispatcherPriority.Loaded);
+
         Loaded += MainWindow_Loaded;
     }
 
@@ -265,6 +270,31 @@ public partial class MainWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => ViewModel?.CancelScan();
+
+    /// <summary>Sorts the tree in the view model instead of the grid, which would sort the flattened rows as one list.</summary>
+    private void TreeGrid_Sorting(object sender, DataGridSortingEventArgs e)
+    {
+        e.Handled = true;
+        if (ViewModel is not { } tree || !Enum.TryParse<SortColumn>(e.Column.SortMemberPath, out var column))
+        {
+            return;
+        }
+
+        tree.SortBy(column);
+        ShowSortArrow();
+    }
+
+    /// <summary>Shows the sort arrow on the view model's sort column only.</summary>
+    private void ShowSortArrow()
+    {
+        var tree = ViewModel;
+        foreach (var gridColumn in TreeGrid.Columns)
+        {
+            gridColumn.SortDirection = tree is not null && gridColumn.SortMemberPath == tree.SortColumn.ToString()
+                ? tree.SortDirection == SortDirection.Ascending ? ListSortDirection.Ascending : ListSortDirection.Descending
+                : null;
+        }
+    }
 
     private void ExpandToggle_Click(object sender, RoutedEventArgs e)
     {

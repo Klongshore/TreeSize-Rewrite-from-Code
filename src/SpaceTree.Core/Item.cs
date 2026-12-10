@@ -15,6 +15,7 @@ public sealed class Item
         OwnLogicalSize = isLink ? 0 : record.LogicalSize;
         SizeOnDisk = OwnSizeOnDisk;
         LogicalSize = OwnLogicalSize;
+        OwnLastModifiedUtc = record.LastModifiedUtc;
         LastModifiedUtc = record.LastModifiedUtc;
         Flags = record.Flags;
         FileId = record.FileId;
@@ -71,7 +72,26 @@ public sealed class Item
     /// <summary>Total Logical Size: the Item's own for files, the sum over all children for folders.</summary>
     public long LogicalSize { get; private set; }
 
-    public DateTime LastModifiedUtc { get; }
+    /// <summary>The Item's own last write time as reported by the scanner.</summary>
+    public DateTime OwnLastModifiedUtc { get; }
+
+    /// <summary>The newest last write time of the Item itself and anything inside it.</summary>
+    public DateTime LastModifiedUtc { get; private set; }
+
+    /// <summary>Number of files below this Item (every hard link counts); 0 for files.</summary>
+    public long Files { get; private set; }
+
+    /// <summary>Number of folders below this Item, not counting the Item itself; 0 for files.</summary>
+    public long Folders { get; private set; }
+
+    /// <summary>
+    /// <see cref="SizeOnDisk"/> as a percentage of the parent's; 0 when the parent's is 0, 100 for the Scan Root.
+    /// A hard link counted elsewhere adds nothing to its parent, so its share is 0: siblings always add up to 100.
+    /// </summary>
+    public double PercentOfParent =>
+        Parent is null ? 100.0
+        : Parent.SizeOnDisk == 0 ? 0.0
+        : CountedSizeOnDisk * 100.0 / Parent.SizeOnDisk;
 
     public ItemFlags Flags { get; }
 
@@ -102,6 +122,64 @@ public sealed class Item
     internal long CountedSizeOnDisk => HardLinkCarrier is null ? SizeOnDisk : 0;
 
     internal long CountedLogicalSize => HardLinkCarrier is null ? LogicalSize : 0;
+
+    /// <summary>
+    /// What this Item and everything below it add to the counts of each folder above it. An Item flagged Folder
+    /// counts as a folder, including a folder Link (which has no children).
+    /// </summary>
+    internal (long Files, long Folders) CountedItems =>
+        Flags.HasFlag(ItemFlags.Folder) ? (Files, Folders + 1) : (Files + 1, Folders);
+
+    /// <summary>Adds the deltas to the counts of every folder above this Item.</summary>
+    internal void AddToAncestorCounts(long files, long folders)
+    {
+        for (var folder = Parent; folder is not null; folder = folder.Parent)
+        {
+            folder.Files += files;
+            folder.Folders += folders;
+        }
+    }
+
+    /// <summary>Raises the newest date of every folder above this Item to this Item's, where it is newer.</summary>
+    internal void RaiseAncestorLastModified()
+    {
+        for (var folder = Parent; folder is not null && folder.LastModifiedUtc < LastModifiedUtc; folder = folder.Parent)
+        {
+            folder.LastModifiedUtc = LastModifiedUtc;
+        }
+    }
+
+    /// <summary>
+    /// Recomputes <see cref="LastModifiedUtc"/> for this folder from its own date and its children's, then for each
+    /// folder above it, stopping as soon as one doesn't change. Call it after a child was removed.
+    /// </summary>
+    internal void RefreshLastModified()
+    {
+        for (var folder = this; folder is not null; folder = folder.Parent)
+        {
+            var newest = folder.NewestOfSelfAndChildren();
+            if (newest == folder.LastModifiedUtc)
+            {
+                return;
+            }
+
+            folder.LastModifiedUtc = newest;
+        }
+    }
+
+    private DateTime NewestOfSelfAndChildren()
+    {
+        var newest = OwnLastModifiedUtc;
+        foreach (var child in _children ?? [])
+        {
+            if (child.LastModifiedUtc > newest)
+            {
+                newest = child.LastModifiedUtc;
+            }
+        }
+
+        return newest;
+    }
 
     /// <summary>Adds the deltas to the totals of every folder above this Item.</summary>
     internal void AddToAncestorTotals(long sizeOnDisk, long logicalSize)
@@ -178,16 +256,30 @@ public sealed class Item
 
         long sizeOnDisk = 0;
         long logicalSize = 0;
+        long files = 0;
+        long folders = 0;
+        var lastModifiedUtc = OwnLastModifiedUtc;
         var isLowerBound = Flags.HasFlag(ItemFlags.Unreadable);
         foreach (var child in _children)
         {
             sizeOnDisk += child.CountedSizeOnDisk;
             logicalSize += child.CountedLogicalSize;
+            var (childFiles, childFolders) = child.CountedItems;
+            files += childFiles;
+            folders += childFolders;
+            if (child.LastModifiedUtc > lastModifiedUtc)
+            {
+                lastModifiedUtc = child.LastModifiedUtc;
+            }
+
             isLowerBound |= child.IsLowerBound;
         }
 
         SizeOnDisk = sizeOnDisk;
         LogicalSize = logicalSize;
+        Files = files;
+        Folders = folders;
+        LastModifiedUtc = lastModifiedUtc;
         IsLowerBound = isLowerBound;
         _children.Sort(ItemOrder.Default);
     }
