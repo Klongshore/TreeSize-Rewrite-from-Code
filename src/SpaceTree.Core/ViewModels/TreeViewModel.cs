@@ -32,6 +32,9 @@ public sealed class TreeViewModel : ObservableObject
 
     /// <summary>Folders a Refresh is running for.</summary>
     private readonly HashSet<Item> _refreshing = [];
+
+    /// <summary>Cancels every running Refresh; replaced once used.</summary>
+    private CancellationTokenSource _refreshCancellation = new();
     private SortColumn _sortColumn = SortColumn.SizeOnDisk;
     private SortDirection _sortDirection = SortDirection.Descending;
     private IComparer<Item> _order = ItemOrder.Default;
@@ -214,6 +217,13 @@ public sealed class TreeViewModel : ObservableObject
     /// <summary>Asks the running Scan to stop; records it found but not yet applied are dropped. The rows shown so far stay.</summary>
     public void CancelScan() => _cancellation?.Cancel();
 
+    /// <summary>Stops every running Refresh (the view is closing or being replaced); the tree stays as it is.</summary>
+    public void CancelRefreshes()
+    {
+        _refreshCancellation.Cancel();
+        _refreshCancellation = new CancellationTokenSource();
+    }
+
     /// <summary>
     /// Adds queued scanner records to the tree until <paramref name="budget"/> runs out, then re-sorts the
     /// expanded rows whose children changed, in place, and shows the latest progress. Call it on the UI thread.
@@ -331,6 +341,9 @@ public sealed class TreeViewModel : ObservableObject
     public async Task<bool> RefreshFolderAsync(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
+
+        // Only a Refresh that changes the rows has a scroll position to restore.
+        ScrollToPath = null;
         if (Tree is not { } tree || IsScanning || RefreshScanFor is not { } scanFor || FindByFullPath(tree.Root, path) is not { } item)
         {
             return false;
@@ -342,9 +355,8 @@ public sealed class TreeViewModel : ObservableObject
             return false;
         }
 
-        // Only a Refresh that changes the rows has a scroll position to restore.
-        ScrollToPath = null;
         SetRefreshing(folder, true);
+        var ct = _refreshCancellation.Token;
         try
         {
             var sink = new ChannelItemSink();
@@ -352,7 +364,7 @@ public sealed class TreeViewModel : ObservableObject
             try
             {
                 var (scanner, root) = scanFor(folder.FullPath);
-                outcome = await scanner.ScanAsync(root, sink, progress: null, CancellationToken.None);
+                outcome = await scanner.ScanAsync(root, sink, progress: null, ct);
             }
             catch (Exception)
             {
@@ -361,7 +373,7 @@ public sealed class TreeViewModel : ObservableObject
             }
 
             // Another Refresh or a tree swap may have taken the folder out of the tree meanwhile.
-            if (!outcome.Completed || !ReferenceEquals(Tree, tree) || !tree.Contains(folder))
+            if (!outcome.Completed || ct.IsCancellationRequested || !ReferenceEquals(Tree, tree) || !tree.Contains(folder))
             {
                 return false;
             }
@@ -373,7 +385,16 @@ public sealed class TreeViewModel : ObservableObject
             }
 
             var view = SaveView();
-            tree.ReplaceSubtree(folder, records);
+            try
+            {
+                tree.ReplaceSubtree(folder, records);
+            }
+            catch (ArgumentException)
+            {
+                // A scanner bug (no Scan Root, a repeated Id): ReplaceSubtree left the tree as it was.
+                return false;
+            }
+
             RestoreView(view);
             return true;
         }
@@ -447,14 +468,17 @@ public sealed class TreeViewModel : ObservableObject
             }
         }
 
+        // Thousands of rows can be selected: look rows up by Item rather than searching the list for each.
+        var rowsByItem = Rows.ToDictionary(r => r.Item);
         if (view.Selected is not null && Find(tree.Root, view.Selected) is (var selectedItem, Whole: true))
         {
-            SelectedRow = RowOf(selectedItem);
+            SelectedRow = rowsByItem.GetValueOrDefault(selectedItem);
         }
 
+        var selected = new HashSet<RowViewModel>(SelectedRows);
         foreach (var path in view.AllSelected)
         {
-            if (Find(tree.Root, path) is (var item, Whole: true) && RowOf(item) is { } row && !SelectedRows.Contains(row))
+            if (Find(tree.Root, path) is (var item, Whole: true) && rowsByItem.TryGetValue(item, out var row) && selected.Add(row))
             {
                 SelectedRows.Add(row);
             }

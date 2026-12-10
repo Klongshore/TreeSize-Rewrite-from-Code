@@ -161,6 +161,7 @@ public partial class MainWindow : Window
     {
         _applyTimer.Stop();
         _scans.Cancel();
+        ViewModel?.CancelRefreshes();
         base.OnClosing(e);
     }
 
@@ -183,6 +184,7 @@ public partial class MainWindow : Window
     private void Change_Click(object sender, RoutedEventArgs e)
     {
         _scans.Cancel();
+        ViewModel?.CancelRefreshes();
         ShowPicker();
     }
 

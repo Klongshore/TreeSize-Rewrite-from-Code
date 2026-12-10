@@ -17,7 +17,7 @@ public sealed class ContextMenuViewModel
         ArgumentNullException.ThrowIfNull(clipboard);
         _tree = tree;
         _clipboard = clipboard;
-        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        RefreshCommand = new AsyncRelayCommand(RefreshAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         CopyPathCommand = new RelayCommand(CopyPath);
         RecycleCommand = new RelayCommand(() => { }, () => false);
     }

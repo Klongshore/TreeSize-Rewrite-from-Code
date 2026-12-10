@@ -311,4 +311,56 @@ public sealed class RefreshTests
 
         Assert.IsFalse(menu.RecycleCommand.CanExecute(null));
     }
+
+    [TestMethod]
+    public void given_refresh_running_when_refreshes_are_cancelled_then_its_scan_is_cancelled_and_the_tree_is_unchanged()
+    {
+        var viewModel = CreateViewModel();
+        var token = CancellationToken.None;
+        var outcome = new TaskCompletionSource<ScanOutcome>();
+        var scanner = new Mock<IScanner>();
+        scanner
+            .Setup(s => s.ScanAsync(It.IsAny<ScanRoot>(), It.IsAny<IItemSink>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns((ScanRoot _, IItemSink sink, IProgress<ScanProgress>? _, CancellationToken ct) =>
+            {
+                token = ct;
+                sink.Add(Folder(1, 0, @"C:\Users"));
+                return outcome.Task;
+            });
+        viewModel.RefreshScanFor = path => (scanner.Object, new ScanRoot(path, Volume));
+
+        var refresh = viewModel.RefreshFolderAsync(@"C:\Users");
+        viewModel.CancelRefreshes();
+
+        Assert.IsTrue(token.IsCancellationRequested);
+        outcome.SetResult(new ScanOutcome(ScanKind.Walk, Completed: true, Journal: null));
+        Assert.IsFalse(refresh.GetAwaiter().GetResult());
+        Assert.AreEqual(3584L, viewModel.Tree!.Root.SizeOnDisk);
+    }
+
+    [TestMethod]
+    public void given_scanner_reports_bad_records_when_refreshed_then_the_tree_is_unchanged()
+    {
+        var viewModel = CreateViewModel();
+        UseScanner(viewModel, [File(2, 1, "orphan", 5)]);
+
+        Assert.IsFalse(viewModel.RefreshFolderAsync(@"C:\Users").GetAwaiter().GetResult());
+        Assert.AreEqual(3584L, viewModel.Tree!.Root.SizeOnDisk);
+    }
+
+    [TestMethod]
+    public void given_one_refresh_running_when_another_folder_is_refreshed_from_the_menu_then_it_can_run_too()
+    {
+        var viewModel = CreateViewModel();
+        var scanner = new Mock<IScanner>();
+        scanner
+            .Setup(s => s.ScanAsync(It.IsAny<ScanRoot>(), It.IsAny<IItemSink>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns(new TaskCompletionSource<ScanOutcome>().Task);
+        viewModel.RefreshScanFor = path => (scanner.Object, new ScanRoot(path, Volume));
+        var menu = new ContextMenuViewModel(viewModel, Mock.Of<IClipboard>()) { Target = Row(viewModel, "Users") };
+
+        _ = menu.RefreshCommand.ExecuteAsync(null);
+
+        Assert.IsTrue(menu.RefreshCommand.CanExecute(null));
+    }
 }

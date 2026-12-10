@@ -38,6 +38,7 @@ public partial class MainWindow : IClipboard
         if (_selectionView is not null)
         {
             _selectionView.SelectedRows.CollectionChanged -= SelectedRows_CollectionChanged;
+            _selectionView.CancelRefreshes();
         }
 
         if (MenuViewModel is { } oldMenu)
@@ -62,20 +63,14 @@ public partial class MainWindow : IClipboard
             return;
         }
 
+        // Copied whole rather than item by item: searching the collection for each of thousands of rows (Ctrl+A) is too slow.
         _selectionFromGrid = true;
         try
         {
-            foreach (var row in e.RemovedItems.OfType<RowViewModel>())
+            view.SelectedRows.Clear();
+            foreach (var row in TreeGrid.SelectedItems.OfType<RowViewModel>())
             {
-                view.SelectedRows.Remove(row);
-            }
-
-            foreach (var row in e.AddedItems.OfType<RowViewModel>())
-            {
-                if (!view.SelectedRows.Contains(row))
-                {
-                    view.SelectedRows.Add(row);
-                }
+                view.SelectedRows.Add(row);
             }
         }
         finally
@@ -142,7 +137,11 @@ public partial class MainWindow : IClipboard
     {
         var menu = TreeGrid.ContextMenu;
         var fromKeyboard = e.CursorLeft < 0 && e.CursorTop < 0;
-        var target = fromKeyboard ? TreeGrid.CurrentItem as RowViewModel ?? ViewModel?.SelectedRow : _rightClickedRow;
+        // From the keyboard, the focused row if it is selected (Ctrl+arrows move focus without selecting), so Refresh and
+        // Copy path act on the same rows.
+        var target = !fromKeyboard ? _rightClickedRow
+            : TreeGrid.CurrentItem is RowViewModel current && TreeGrid.SelectedItems.Contains(current) ? current
+            : ViewModel?.SelectedRow;
         if (target is null || MenuViewModel is not { } menuViewModel)
         {
             e.Handled = true;
