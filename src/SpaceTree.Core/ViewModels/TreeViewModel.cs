@@ -405,6 +405,30 @@ public sealed class TreeViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Takes <paramref name="items"/> out of the tree (e.g. after Recycle), updating every total above them with no
+    /// rescan, and shows the tree again with the same folders expanded and the remaining selection kept.
+    /// </summary>
+    public void RemoveItems(IReadOnlyCollection<Item> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (Tree is not { } tree || items.Count == 0)
+        {
+            return;
+        }
+
+        var view = SaveView();
+        foreach (var item in items)
+        {
+            if (item.Parent is not null && tree.Contains(item))
+            {
+                tree.Remove(item);
+            }
+        }
+
+        RestoreView(view);
+    }
+
     private void SetRefreshing(Item folder, bool isRefreshing)
     {
         if (RowOf(folder) is { } row)

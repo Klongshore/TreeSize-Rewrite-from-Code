@@ -12,7 +12,7 @@ using SpaceTree.Scanners;
 
 namespace SpaceTree.App;
 
-/// <summary>Multi-select and the app's own right-click menu: Refresh, Copy path and Recycle… (disabled for now).</summary>
+/// <summary>Multi-select and the app's own right-click menu: Refresh, Copy path and Recycle….</summary>
 public partial class MainWindow : IClipboard
 {
     /// <summary>The view whose <see cref="TreeViewModel.SelectedRows"/> the grid's selection is mirrored to.</summary>
@@ -49,7 +49,7 @@ public partial class MainWindow : IClipboard
         view.RefreshScanFor = path => (new WalkScanner(), new ScanRoot(path, root.Volume));
         view.SelectedRows.CollectionChanged += SelectedRows_CollectionChanged;
         _selectionView = view;
-        var menu = new ContextMenuViewModel(view, this);
+        var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, new ShellOperations(), new UserPrompts(this)));
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
         DataContext = view;
@@ -191,6 +191,17 @@ public partial class MainWindow : IClipboard
         catch (ExternalException ex)
         {
             StatusText.Text = "Couldn't copy the path: " + ex.Message;
+        }
+    }
+
+    /// <summary>The Delete key Recycles the selection, through the same confirmation as the menu item.</summary>
+    private void TreeGrid_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Delete && MenuViewModel is { } menu && menu.RecycleCommand.CanExecute(null))
+        {
+            e.Handled = true;
+            menu.Target = null;
+            menu.RecycleCommand.Execute(null);
         }
     }
 }

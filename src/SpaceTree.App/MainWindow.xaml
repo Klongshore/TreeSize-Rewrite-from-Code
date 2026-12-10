@@ -74,6 +74,7 @@
                   SelectionChanged="TreeGrid_SelectionChanged"
                   PreviewMouseRightButtonDown="TreeGrid_PreviewMouseRightButtonDown"
                   ContextMenuOpening="TreeGrid_ContextMenuOpening"
+                  PreviewKeyDown="TreeGrid_PreviewKeyDown"
                   ScrollViewer.ScrollChanged="TreeGrid_ScrollChanged"
                   AutoGenerateColumns="False"
                   EnableRowVirtualization="True"
