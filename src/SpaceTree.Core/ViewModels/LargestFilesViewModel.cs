@@ -39,35 +39,23 @@ public sealed class LargestFileRow
 /// Files that don't count toward folder totals (Links, hard-link copies) are left out. It recomputes after
 /// <see cref="TreeViewModel.TreeChanged"/> only while <see cref="IsActive"/>, at most once a second.
 /// </summary>
-public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, IDisposable
+public sealed class LargestFilesViewModel : PaneViewModelBase, IItemSelection
 {
     public static readonly IReadOnlyList<int> AvailableCounts = [100, 500, 1000];
 
     private static readonly DropOrder Drop = new();
-    private static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(1);
-
-    private readonly TreeViewModel _tree;
     private readonly Action<int> _saveCount;
-    private readonly TreeChangeThrottle _throttle;
-    private readonly SynchronizationContext? _context = SynchronizationContext.Current;
     private int _count;
-    private bool _isActive;
-    private bool _disposed;
-    private bool _isDirty = true;
     private string? _lowerBoundNote;
     private ObservableCollection<LargestFileRow> _rows = [];
 
     public LargestFilesViewModel(TreeViewModel tree, TimeProvider time, int count, Action<int> saveCount)
+        : base(tree, time)
     {
-        ArgumentNullException.ThrowIfNull(tree);
-        ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(saveCount);
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
-        _tree = tree;
         _count = count;
         _saveCount = saveCount;
-        _throttle = new TreeChangeThrottle(time, MinInterval, RunThrottled);
-        _tree.TreeChanged += Tree_TreeChanged;
     }
 
     /// <summary>The largest files, biggest first, ties by path. A new collection after every recompute.</summary>
@@ -99,33 +87,6 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
         }
     }
 
-    /// <summary>True while the tab is selected and the pane is visible. Becoming active while <see cref="IsDirty"/> recomputes at once.</summary>
-    public bool IsActive
-    {
-        get => _isActive;
-        set
-        {
-            if (value == _isActive)
-            {
-                return;
-            }
-
-            _isActive = value;
-            OnPropertyChanged();
-            if (value && _isDirty)
-            {
-                Recompute();
-            }
-        }
-    }
-
-    /// <summary>True when the tree changed (or nothing was computed yet) since the rows were last computed.</summary>
-    public bool IsDirty
-    {
-        get => _isDirty;
-        private set => SetProperty(ref _isDirty, value);
-    }
-
     /// <summary>Non-null when the Scan Root is a lower bound because some folders couldn't be read.</summary>
     public string? LowerBoundNote
     {
@@ -144,10 +105,10 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
     }
 
     /// <summary>One pass over the tree, keeping the largest <see cref="Count"/> files.</summary>
-    public void Recompute()
+    public override void Recompute()
     {
         IsDirty = false;
-        var root = _tree.Tree?.Root;
+        var root = Tree.Tree?.Root;
         var rows = new ObservableCollection<LargestFileRow>();
         if (root is not null)
         {
@@ -169,53 +130,6 @@ public sealed class LargestFilesViewModel : ObservableObject, IItemSelection, ID
         foreach (var row in still)
         {
             SelectedRows.Add(row);
-        }
-    }
-
-    public void Dispose()
-    {
-        _disposed = true;
-        _tree.TreeChanged -= Tree_TreeChanged;
-        _throttle.Dispose();
-    }
-
-    private void Tree_TreeChanged(object? sender, EventArgs e)
-    {
-        if (!_isActive)
-        {
-            IsDirty = true;
-            return;
-        }
-
-        _throttle.Request();
-    }
-
-    /// <summary>Runs inline for a request on the UI thread, or on a timer thread for a delayed one: back to the UI thread for that.</summary>
-    private void RunThrottled()
-    {
-        if (_context is not null && SynchronizationContext.Current != _context)
-        {
-            _context.Post(_ => RecomputeIfActive(), null);
-            return;
-        }
-
-        RecomputeIfActive();
-    }
-
-    private void RecomputeIfActive()
-    {
-        if (_disposed)
-        {
-            return;
-        }
-
-        if (_isActive)
-        {
-            Recompute();
-        }
-        else
-        {
-            IsDirty = true;
         }
     }
 

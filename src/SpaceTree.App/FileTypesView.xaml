@@ -1,0 +1,59 @@
+<UserControl x:Class="SpaceTree.App.FileTypesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding LowerBoundNote}" TextWrapping="Wrap" Margin="0,0,0,6"
+                   Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Visible" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding LowerBoundNote}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <DataGrid x:Name="Grid"
+                  ItemsSource="{Binding Rows}"
+                  SelectionMode="Single"
+                  PreviewKeyDown="Grid_PreviewKeyDown"
+                  MouseDoubleClick="Grid_MouseDoubleClick"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True"
+                  EnableRowVirtualization="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  HeadersVisibility="Column"
+                  GridLinesVisibility="None"
+                  CanUserSortColumns="True">
+            <DataGrid.RowStyle>
+                <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Key}" Value="">
+                            <Setter Property="ToolTip" Value="Can't filter by a missing extension" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </DataGrid.RowStyle>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="File Type" Binding="{Binding DisplayName}" SortMemberPath="Key" Width="2*" MinWidth="100" />
+                <DataGridTextColumn Header="Files" Binding="{Binding Files}" SortMemberPath="Files" Width="Auto">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right" /></Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="Size on Disk" Binding="{Binding SizeOnDiskText}" SortMemberPath="SizeOnDisk" Width="Auto">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right" /></Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="% of Scan Root" Binding="{Binding PercentText}" SortMemberPath="PercentOfScanRoot" Width="Auto">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock"><Setter Property="TextAlignment" Value="Right" /></Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</UserControl>
