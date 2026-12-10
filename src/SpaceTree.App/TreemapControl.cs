@@ -21,10 +21,14 @@ public sealed class TreemapControl : FrameworkElement
     private static readonly DependencyProperty NoteBrushProperty = DependencyProperty.Register(
         nameof(NoteBrush), typeof(Brush), typeof(TreemapControl), new FrameworkPropertyMetadata(null, OnThemeBrushChanged));
 
+    private static readonly DependencyProperty AccentBrushProperty = DependencyProperty.Register(
+        nameof(AccentBrush), typeof(Brush), typeof(TreemapControl), new FrameworkPropertyMetadata(null, OnThemeBrushChanged));
+
     private readonly ToolTip _tip = new();
     private readonly Typeface _typeface = new("Segoe UI");
     private TreemapViewModel? _viewModel;
     private Pen? _folderPen;
+    private Pen? _selectionPen;
     private TreemapBox? _hovered;
 
     public TreemapControl()
@@ -33,12 +37,18 @@ public sealed class TreemapControl : FrameworkElement
         ClipToBounds = true;
         SetResourceReference(StrokeBrushProperty, "ControlStrokeColorDefaultBrush");
         SetResourceReference(NoteBrushProperty, "TextFillColorSecondaryBrush");
+        SetResourceReference(AccentBrushProperty, "AccentFillColorDefaultBrush");
         DataContextChanged += (_, e) => Attach(e.NewValue as TreemapViewModel);
         SizeChanged += (_, _) => _viewModel?.Resize(CurrentBounds());
         ToolTipService.SetInitialShowDelay(this, 300);
     }
 
     private Brush? StrokeBrush => (Brush?)GetValue(StrokeBrushProperty);
+
+    private Brush? AccentBrush => (Brush?)GetValue(AccentBrushProperty);
+
+    /// <summary>Right-click on a box; the point is in device pixels, the flag is true while Shift is held.</summary>
+    public event EventHandler<ItemMenuRequestedEventArgs>? ItemMenuRequested;
 
     private Brush? NoteBrush => (Brush?)GetValue(NoteBrushProperty);
 
@@ -48,6 +58,7 @@ public sealed class TreemapControl : FrameworkElement
     {
         var control = (TreemapControl)d;
         control._folderPen = null;
+        control._selectionPen = null;
         control.InvalidateVisual();
     }
 
@@ -75,7 +86,7 @@ public sealed class TreemapControl : FrameworkElement
 
     private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(TreemapViewModel.Result) or nameof(TreemapViewModel.TopTypes))
+        if (e.PropertyName is nameof(TreemapViewModel.Result) or nameof(TreemapViewModel.TopTypes) or nameof(TreemapViewModel.SelectedBox))
         {
             _hovered = null;
             ToolTip = null;
@@ -107,6 +118,17 @@ public sealed class TreemapControl : FrameworkElement
             }
         }
 
+        if (viewModel.SelectedBox is { } selected)
+        {
+            // Drawn inside the box so a 2 px outline isn't clipped at the control's edge.
+            var outline = new Rect(selected.Bounds.X, selected.Bounds.Y, selected.Bounds.Width, selected.Bounds.Height);
+            outline.Inflate(-1, -1);
+            if (outline.Width > 0 && outline.Height > 0)
+            {
+                drawingContext.DrawRectangle(null, _selectionPen ??= CreateSelectionPen(), outline);
+            }
+        }
+
         if (viewModel.Result.Truncated)
         {
             var text = new FormattedText("Some small items aren't drawn", CultureInfo.CurrentUICulture, FlowDirection,
@@ -119,9 +141,12 @@ public sealed class TreemapControl : FrameworkElement
 
     private Brush Background() => TryFindResource("ControlFillColorDefaultBrush") as Brush ?? Brushes.Transparent;
 
-    private Pen CreateFolderPen()
+    private Pen CreateFolderPen() => CreatePen(StrokeBrush ?? Brushes.Gray, 1);
+
+    private Pen CreateSelectionPen() => CreatePen(AccentBrush ?? Brushes.DodgerBlue, 2);
+
+    private static Pen CreatePen(Brush brush, double thickness)
     {
-        var brush = StrokeBrush ?? Brushes.Gray;
         if (brush is SolidColorBrush solid)
         {
             brush = new SolidColorBrush(solid.Color);
@@ -132,7 +157,7 @@ public sealed class TreemapControl : FrameworkElement
             brush.Freeze();
         }
 
-        var pen = new Pen(brush, 1);
+        var pen = new Pen(brush, thickness);
         if (pen.CanFreeze)
         {
             pen.Freeze();
@@ -165,6 +190,62 @@ public sealed class TreemapControl : FrameworkElement
 
         _tip.Content = viewModel.TooltipFor(box);
         ToolTip = _tip;
+    }
+
+    /// <summary>Click selects the box's Item in the tree; a double-click zooms into it.</summary>
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (BoxAt(e) is not { } box)
+        {
+            return;
+        }
+
+        if (e.ClickCount == 2)
+        {
+            _viewModel!.ZoomIn(box.Item);
+        }
+        else
+        {
+            _viewModel!.Select(box);
+        }
+
+        e.Handled = true;
+    }
+
+    /// <summary>Right-click remembers the box under the cursor for the shared Item menu.</summary>
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonDown(e);
+        if (_viewModel is { } viewModel)
+        {
+            viewModel.RightClickedBox = BoxAt(e);
+        }
+    }
+
+    /// <summary>The shared Item menu opens once the button is released, over the box that was right-clicked.</summary>
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonUp(e);
+        if (_viewModel is not { RightClickedBox: not null })
+        {
+            return;
+        }
+
+        e.Handled = true;
+        var screen = PointToScreen(e.GetPosition(this));
+        ItemMenuRequested?.Invoke(this, new ItemMenuRequestedEventArgs(screen, (Keyboard.Modifiers & ModifierKeys.Shift) != 0));
+    }
+
+    private TreemapBox? BoxAt(MouseEventArgs e)
+    {
+        if (_viewModel is not { } viewModel)
+        {
+            return null;
+        }
+
+        var point = e.GetPosition(this);
+        return TreemapHitTest.Find(viewModel.Result.Boxes, point.X, point.Y);
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
