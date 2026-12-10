@@ -46,6 +46,12 @@ public partial class MainWindow
         {
             return;
         }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            // Elevation denied by policy, or the .exe moved: keep this window and its Scan.
+            MessageBox.Show(this, $"Can't restart as administrator: {ex.Message}", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
 
         Application.Current.Shutdown();
     }
