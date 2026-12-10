@@ -71,9 +71,9 @@ public sealed class Item
     /// <summary>Total Logical Size: the Item's own for files, the sum over all children for folders.</summary>
     public long LogicalSize { get; private set; }
 
-    public DateTime LastModifiedUtc { get; }
+    public DateTime LastModifiedUtc { get; private set; }
 
-    public ItemFlags Flags { get; }
+    public ItemFlags Flags { get; private set; }
 
     /// <summary>NTFS file reference; 0 when unknown.</summary>
     public ulong FileId { get; }
@@ -150,6 +150,16 @@ public sealed class Item
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Takes the flags and last-modified time a new Scan reported for this folder (say, it became readable). Its
+    /// lower bound is left to <see cref="RefreshLowerBound"/>.
+    /// </summary>
+    internal void UpdateOwn(in ItemRecord record)
+    {
+        Flags = record.Flags;
+        LastModifiedUtc = record.LastModifiedUtc;
     }
 
     internal void AddChild(Item child)

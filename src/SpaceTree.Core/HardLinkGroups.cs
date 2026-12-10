@@ -74,8 +74,10 @@ internal sealed class HardLinkGroups
     /// Where a group loses its carrier, the remaining member with the smallest path becomes the carrier and its
     /// size is added to the totals above it.
     /// </summary>
-    public void Remove(IReadOnlyCollection<Item> files)
+    /// <returns>The members that became their group's carrier.</returns>
+    public List<Item> Remove(IReadOnlyCollection<Item> files)
     {
+        var newCarriers = new List<Item>();
         var touched = new HashSet<ulong>();
         foreach (var file in files)
         {
@@ -126,7 +128,10 @@ internal sealed class HardLinkGroups
 
             SetCarrier(members, newCarrier);
             newCarrier.AddToAncestorTotals(newCarrier.SizeOnDisk, newCarrier.LogicalSize);
+            newCarriers.Add(newCarrier);
         }
+
+        return newCarriers;
     }
 
     private static void SetCarrier(List<Item> members, Item carrier)
