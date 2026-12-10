@@ -61,7 +61,7 @@ public partial class MainWindow : Window
             // Loading an Index and listing the Volumes read the disk: keep the window responsive meanwhile.
             plan = await Task.Run(() =>
             {
-                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, root => ScannerChoice.For(root.Volume, _isAdministrator), TimeProvider.System);
+                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, root => _coordinator.ChooseScanner(root.Volume), TimeProvider.System);
                 return _launch.Plan(scanRootPath);
             });
         }
@@ -90,6 +90,7 @@ public partial class MainWindow : Window
     {
         var ct = _scans.Start();
         ShowTree(root);
+        ElevationBanner.Visibility = _coordinator.ShowElevationBanner(root.Volume) ? Visibility.Visible : Visibility.Collapsed;
         _liveScanRoot = null;
         DataContext = view;
         await launch.UpdateAsync(view, root, ct);
