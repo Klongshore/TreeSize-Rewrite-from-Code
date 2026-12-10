@@ -196,7 +196,7 @@ public sealed class IndexStoreTests
         CorruptAndAssertDeleted(path =>
         {
             var bytes = File.ReadAllBytes(path);
-            BitConverter.TryWriteBytes(bytes.AsSpan(4, 4), 2);
+            BitConverter.TryWriteBytes(bytes.AsSpan(4, 4), 99);
             File.WriteAllBytes(path, bytes);
         });
     }
@@ -235,7 +235,7 @@ public sealed class IndexStoreTests
         {
             using var writer = new BinaryWriter(File.Create(path));
             writer.Write("STIX"u8);
-            writer.Write(1);
+            writer.Write(2);
             writer.Write(Key);
             writer.Write(@"C:\");
             writer.Write((byte)ScanKind.Walk);
@@ -258,11 +258,43 @@ public sealed class IndexStoreTests
         writer.Write(id);
         writer.Write(parentId);
         writer.Write(0UL);
-        writer.Write(name);
+        writer.Write(name.Length);
+        writer.Write(System.Runtime.InteropServices.MemoryMarshal.AsBytes(name.AsSpan()));
         writer.Write(0L);
         writer.Write(0L);
         writer.Write(0L);
         writer.Write((int)flags);
+    }
+
+    [TestMethod]
+    public void given_index_with_old_version_when_loaded_then_file_is_deleted_and_returns_false()
+    {
+        CorruptAndAssertDeleted(path =>
+        {
+            var bytes = File.ReadAllBytes(path);
+            BitConverter.TryWriteBytes(bytes.AsSpan(4, 4), 1);
+            File.WriteAllBytes(path, bytes);
+        });
+    }
+
+    [TestMethod]
+    public void given_names_with_unpaired_surrogates_when_saved_and_loaded_then_names_are_identical()
+    {
+        var odd = "bad\uD800name\uDC00.txt";
+        var tree = Build(
+        [
+            new(1, 0, @"C:\", 0, 0, DateTime.UnixEpoch, ItemFlags.Folder, 1),
+            new(2, 1, odd, 1, 1, DateTime.UnixEpoch, ItemFlags.None, 2),
+            new(3, 1, new string('x', 5000), 1, 1, DateTime.UnixEpoch, ItemFlags.None, 3),
+        ]);
+        var store = CreateStore();
+        store.Save(tree, Header(null));
+
+        Assert.IsTrue(store.TryLoad(Key, out var loaded, out _));
+
+        CollectionAssert.AreEquivalent(
+            new[] { odd, new string('x', 5000) },
+            loaded.Root.Children!.Select(c => c.Name).ToArray());
     }
 
     [TestMethod]

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace SpaceTree.Core;
@@ -11,7 +12,9 @@ public sealed class IndexStore
 {
     private const string Extension = ".stidx";
     private const string TempExtension = ".stidx.tmp";
-    private const int Version = 1;
+    /// <summary>Version 2 stores Item names as raw UTF-16 code units, so unpaired surrogates in NTFS names round-trip.</summary>
+    private const int Version = 2;
+    private const int MaxNameLength = 1 << 16;
     private const int BufferSize = 1 << 20;
 
     private static ReadOnlySpan<byte> Magic => "STIX"u8;
@@ -76,6 +79,30 @@ public sealed class IndexStore
         }
     }
 
+    private static void WriteName(BinaryWriter writer, string name)
+    {
+        writer.Write(name.Length);
+        writer.Write(MemoryMarshal.AsBytes(name.AsSpan()));
+    }
+
+    private static string ReadName(BinaryReader reader)
+    {
+        var length = reader.ReadInt32();
+        if (length is < 0 or > MaxNameLength)
+        {
+            throw new InvalidDataException($"Name length {length} is out of range.");
+        }
+
+        if (length == 0)
+        {
+            return string.Empty;
+        }
+
+        Span<char> chars = length <= 256 ? stackalloc char[length] : new char[length];
+        reader.BaseStream.ReadExactly(MemoryMarshal.AsBytes(chars));
+        return new string(chars);
+    }
+
     /// <summary>Writes every Item depth-first from <paramref name="root"/>, parents before children.</summary>
     private static long WriteItems(BinaryWriter writer, Item root)
     {
@@ -88,7 +115,7 @@ public sealed class IndexStore
             writer.Write(item.Id);
             writer.Write(item.Parent?.Id ?? 0UL);
             writer.Write(item.FileId);
-            writer.Write(item.Name);
+            WriteName(writer, item.Name);
             writer.Write(item.OwnSizeOnDisk);
             writer.Write(item.OwnLogicalSize);
             writer.Write(item.OwnLastModifiedUtc.Ticks);
@@ -185,7 +212,7 @@ public sealed class IndexStore
                 return false;
             }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 4096);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 4096);
             using var reader = new BinaryReader(stream, Encoding.UTF8);
             header = ReadHeader(reader, indexKey);
         }
@@ -239,7 +266,7 @@ public sealed class IndexStore
             var id = reader.ReadUInt64();
             var parentId = reader.ReadUInt64();
             var fileId = reader.ReadUInt64();
-            var name = reader.ReadString();
+            var name = ReadName(reader);
             var sizeOnDisk = reader.ReadInt64();
             var logicalSize = reader.ReadInt64();
             var lastModifiedUtc = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
