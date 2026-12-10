@@ -225,6 +225,10 @@ public sealed class LiveScanTests
                     var same = new RowViewModel(expectedById[row.Item.Id], row.Level);
                     Assert.AreEqual(same.SizeOnDiskText, row.SizeOnDiskText, $"{row.Name} after {applied.Count} records");
                     Assert.AreEqual(same.HardLinkToolTip, row.HardLinkToolTip, $"{row.Name} after {applied.Count} records");
+                    Assert.AreEqual(
+                        $"{same.LogicalSizeText}|{same.PercentOfParentText}|{same.FilesText}|{same.FoldersText}|{same.LastModifiedText}",
+                        $"{row.LogicalSizeText}|{row.PercentOfParentText}|{row.FilesText}|{row.FoldersText}|{row.LastModifiedText}",
+                        $"{row.Name} after {applied.Count} records");
                 }
             }
         }
@@ -399,13 +403,13 @@ public sealed class LiveScanTests
             var parent = folders[random.Next(folders.Count)];
             if (random.Next(4) == 0)
             {
-                records.Add(Folder(id, parent, $"d{id}"));
+                records.Add(Folder(id, parent, $"d{id}") with { LastModifiedUtc = Modified.AddHours(random.Next(1000)) });
                 folders.Add(id);
             }
             else
             {
                 // Few distinct sizes, so ties fall back to Name and keep the sort honest.
-                records.Add(File(id, parent, $"f{id}", random.Next(0, 50) * 512L));
+                records.Add(File(id, parent, $"f{id}", random.Next(0, 50) * 512L) with { LastModifiedUtc = Modified.AddHours(random.Next(1000)) });
             }
         }
 
@@ -451,7 +455,7 @@ public sealed class LiveScanTests
         while (stack.Count > 0)
         {
             var item = stack.Pop();
-            lines.Add($"{item.Id}|{item.Name}|{item.SizeOnDisk}|{item.LogicalSize}");
+            lines.Add($"{item.Id}|{item.Name}|{item.SizeOnDisk}|{item.LogicalSize}|{item.Files}|{item.Folders}|{item.LastModifiedUtc:O}");
             if (item.Children is { } children)
             {
                 for (var i = children.Count - 1; i >= 0; i--)

@@ -19,7 +19,8 @@ public sealed class ItemTree
 
     /// <summary>
     /// Bookkeeping for an Item just attached below a folder of this tree, for adding Items one at a time:
-    /// groups it with its hard links, adds its share to every total above it and updates lower bounds.
+    /// groups it with its hard links, adds its share to every total and count above it, and updates the newest
+    /// dates and lower bounds above it.
     /// The Item must be a file or a folder with no children yet. Re-sorting is left to the caller.
     /// </summary>
     /// <returns>The hard link that stopped being its group's carrier because of the Item, or null.</returns>
@@ -33,6 +34,9 @@ public sealed class ItemTree
 
         var displacedCarrier = _hardLinks.Add(item, moveTotals: true);
         item.AddToAncestorTotals(item.CountedSizeOnDisk, item.CountedLogicalSize);
+        var (files, folders) = item.CountedItems;
+        item.AddToAncestorCounts(files, folders);
+        item.RaiseAncestorLastModified();
         if (item.IsLowerBound)
         {
             parent.RefreshLowerBound();
@@ -104,6 +108,7 @@ public sealed class ItemTree
 
         folder.UpdateOwn(scanRoot);
         folder.RefreshLowerBound();
+        folder.RefreshLastModified();
         AddWithAncestors(changed, folder);
 
         // Parents first, one Item at a time, as OnAttached needs.
@@ -162,8 +167,11 @@ public sealed class ItemTree
     {
         var parent = item.Parent!;
         item.AddToAncestorTotals(-item.CountedSizeOnDisk, -item.CountedLogicalSize);
+        var (files, folders) = item.CountedItems;
+        item.AddToAncestorCounts(-files, -folders);
         parent.RemoveChild(item);
         parent.RefreshLowerBound();
+        parent.RefreshLastModified();
         return _hardLinks.Remove(FilesIn(item));
     }
 

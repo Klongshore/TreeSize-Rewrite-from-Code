@@ -19,7 +19,6 @@ public partial class MainWindow : Window
     /// <summary>The longest each timer tick spends applying records, so the UI thread stays responsive.</summary>
     private static readonly TimeSpan ApplyBudget = TimeSpan.FromMilliseconds(50);
 
-    private readonly bool _isAdministrator = ScannerChoice.IsAdministrator();
     private readonly IVolumeProvider _volumes = new WindowsVolumeProvider();
     private readonly SingleScan _scans = new();
     private readonly DispatcherTimer _applyTimer;
@@ -38,6 +37,11 @@ public partial class MainWindow : Window
         Title = AppInfo.Name;
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
+
+        // Each new view model starts in its own sort order (Size on Disk descending): show its arrow. Deferred, because
+        // the DataGrid clears every column's arrow when the new Rows reach its ItemsSource, after this event.
+        TreeGrid.DataContextChanged += (_, _) => Dispatcher.BeginInvoke(ShowSortArrow, DispatcherPriority.Loaded);
+
         Loaded += MainWindow_Loaded;
     }
 
@@ -57,7 +61,7 @@ public partial class MainWindow : Window
             // Loading an Index and listing the Volumes read the disk: keep the window responsive meanwhile.
             plan = await Task.Run(() =>
             {
-                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, root => ScannerChoice.For(root.Volume, _isAdministrator), TimeProvider.System);
+                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, root => _coordinator.ChooseScanner(root.Volume), TimeProvider.System);
                 return _launch.Plan(scanRootPath);
             });
         }
@@ -86,6 +90,7 @@ public partial class MainWindow : Window
     {
         var ct = _scans.Start();
         ShowTree(root);
+        ElevationBanner.Visibility = _coordinator.ShowElevationBanner(root.Volume) ? Visibility.Visible : Visibility.Collapsed;
         _liveScanRoot = null;
         DataContext = view;
         await launch.UpdateAsync(view, root, ct);
@@ -213,8 +218,8 @@ public partial class MainWindow : Window
         _applyTimer.Start();
         try
         {
-            // Fast Scan when running as administrator on local NTFS, otherwise Walk Scan (#29 moves this choice into Core).
-            await viewModel.ScanAsync(ScannerChoice.For(root.Volume, _isAdministrator), root);
+            // Fast Scan when running as administrator on local NTFS, otherwise Walk Scan.
+            await viewModel.ScanAsync(ChooseScanner(root), root);
         }
         catch (Exception ex)
         {
@@ -265,6 +270,31 @@ public partial class MainWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => ViewModel?.CancelScan();
+
+    /// <summary>Sorts the tree in the view model instead of the grid, which would sort the flattened rows as one list.</summary>
+    private void TreeGrid_Sorting(object sender, DataGridSortingEventArgs e)
+    {
+        e.Handled = true;
+        if (ViewModel is not { } tree || !Enum.TryParse<SortColumn>(e.Column.SortMemberPath, out var column))
+        {
+            return;
+        }
+
+        tree.SortBy(column);
+        ShowSortArrow();
+    }
+
+    /// <summary>Shows the sort arrow on the view model's sort column only.</summary>
+    private void ShowSortArrow()
+    {
+        var tree = ViewModel;
+        foreach (var gridColumn in TreeGrid.Columns)
+        {
+            gridColumn.SortDirection = tree is not null && gridColumn.SortMemberPath == tree.SortColumn.ToString()
+                ? tree.SortDirection == SortDirection.Ascending ? ListSortDirection.Ascending : ListSortDirection.Descending
+                : null;
+        }
+    }
 
     private void ExpandToggle_Click(object sender, RoutedEventArgs e)
     {

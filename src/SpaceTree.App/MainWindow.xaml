@@ -6,6 +6,12 @@
     <Window.Resources>
         <local:LevelToIndentConverter x:Key="LevelToIndent" />
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <local:PercentToWidthConverter x:Key="PercentToWidth" />
+        <Style x:Key="NumberCell" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+        </Style>
         <Style x:Key="ItemIcon" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
             <Setter Property="VerticalAlignment" Value="Center" />
@@ -35,6 +41,21 @@
                         Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}" />
             </StatusBarItem>
         </StatusBar>
+        <Border x:Name="ElevationBanner" DockPanel.Dock="Top" Visibility="Collapsed" Margin="8,0,8,8" Padding="12,6"
+                CornerRadius="4" BorderThickness="1"
+                Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Padding="12,4" Click="RestartAsAdministrator_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <!-- Shield glyph (Segoe Fluent Icons / Segoe MDL2 Assets): this button raises a UAC prompt. -->
+                        <TextBlock Style="{StaticResource ItemIcon}" Text="&#xEA18;" />
+                        <TextBlock Text="Restart as administrator for fast scan" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="Scanning without administrator rights is slower." VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
         <TextBlock DockPanel.Dock="Top" Text="{Binding Banner}" Margin="8,0,8,8" FontWeight="SemiBold">
             <TextBlock.Style>
                 <Style TargetType="TextBlock">
@@ -53,12 +74,14 @@
                   AutoGenerateColumns="False"
                   EnableRowVirtualization="True"
                   VirtualizingPanel.VirtualizationMode="Recycling"
-                  CanUserSortColumns="False"
+                  CanUserSortColumns="True"
+                  Sorting="TreeGrid_Sorting"
                   IsReadOnly="True"
                   HeadersVisibility="Column"
                   GridLinesVisibility="None">
+            <!-- Each SortMemberPath names a SortColumn; TreeGrid_Sorting hands it to TreeViewModel.SortBy. -->
             <DataGrid.Columns>
-                <DataGridTemplateColumn Header="Name" Width="*">
+                <DataGridTemplateColumn Header="Name" Width="*" MinWidth="200" SortMemberPath="Name">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" Margin="{Binding Level, Converter={StaticResource LevelToIndent}}">
@@ -83,11 +106,38 @@
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTextColumn Header="Size on Disk" Width="120" Binding="{Binding SizeOnDiskText}">
+                <DataGridTemplateColumn Header="Size on Disk" Width="130" SortMemberPath="SizeOnDisk">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <!-- The Item's % of its parent, behind the text: the accent colour, faded so text stays readable in both themes. -->
+                                <Rectangle HorizontalAlignment="Left" Margin="0,2" IsHitTestVisible="False"
+                                           Fill="{DynamicResource AccentFillColorDefaultBrush}" Opacity="0.3">
+                                    <Rectangle.Width>
+                                        <MultiBinding Converter="{StaticResource PercentToWidth}">
+                                            <Binding Path="PercentOfParent" />
+                                            <Binding Path="ActualWidth" RelativeSource="{RelativeSource AncestorType=DataGridCell}" />
+                                        </MultiBinding>
+                                    </Rectangle.Width>
+                                </Rectangle>
+                                <TextBlock Text="{Binding SizeOnDiskText}" Style="{StaticResource NumberCell}" />
+                            </Grid>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Logical Size" Width="110" Binding="{Binding LogicalSizeText}" SortMemberPath="LogicalSize"
+                                    ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="% of Parent" Width="90" Binding="{Binding PercentOfParentText}" SortMemberPath="PercentOfParent"
+                                    ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="Files" Width="80" Binding="{Binding FilesText}" SortMemberPath="Files"
+                                    ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="Folders" Width="80" Binding="{Binding FoldersText}" SortMemberPath="Folders"
+                                    ElementStyle="{StaticResource NumberCell}" />
+                <DataGridTextColumn Header="Last Modified" Width="140" Binding="{Binding LastModifiedText}" SortMemberPath="LastModified">
                     <DataGridTextColumn.ElementStyle>
                         <Style TargetType="TextBlock">
-                            <Setter Property="HorizontalAlignment" Value="Right" />
-                            <Setter Property="Margin" Value="0,0,6,0" />
+                            <Setter Property="VerticalAlignment" Value="Center" />
+                            <Setter Property="Margin" Value="6,0,0,0" />
                         </Style>
                     </DataGridTextColumn.ElementStyle>
                 </DataGridTextColumn>

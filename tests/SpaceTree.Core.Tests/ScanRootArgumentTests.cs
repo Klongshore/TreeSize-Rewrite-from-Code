@@ -28,4 +28,28 @@ public sealed class ScanRootArgumentTests
         Assert.IsNull(ScanRootArgument.Parse(["--scan-root"]));
         Assert.IsNull(ScanRootArgument.Parse(["--scan-root", "  "]));
     }
+
+    [TestMethod]
+    [DataRow(@"D:\Photos", @"--scan-root ""D:\Photos""")]
+    [DataRow(@"D:\My Photos", @"--scan-root ""D:\My Photos""")]
+    [DataRow(@"\\server\share\a b", @"--scan-root ""\\server\share\a b""")]
+    public void given_a_path_when_formatted_then_it_is_quoted_after_the_argument_name(string path, string expected)
+    {
+        Assert.AreEqual(expected, ScanRootArgument.Format(path));
+    }
+
+    [TestMethod]
+    [DataRow(@"C:\", @"--scan-root ""C:\\""")]
+    [DataRow(@"D:\Photos\\", @"--scan-root ""D:\Photos\\\\""")]
+    public void given_a_path_ending_in_a_backslash_when_formatted_then_the_backslashes_are_doubled_so_the_closing_quote_survives(string path, string expected)
+    {
+        // Windows reads \" as a literal quote, so "C:\" would arrive as C:" without the doubling.
+        Assert.AreEqual(expected, ScanRootArgument.Format(path));
+    }
+
+    [TestMethod]
+    public void given_a_path_containing_a_quote_when_formatted_then_the_quote_is_escaped()
+    {
+        Assert.AreEqual(@"--scan-root ""a\\\""b""", ScanRootArgument.Format(@"a\""b"));
+    }
 }

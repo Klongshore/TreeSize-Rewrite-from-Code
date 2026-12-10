@@ -53,8 +53,7 @@ public sealed class NtfsVolumeReader : INtfsVolume, IDisposable
 
     /// <summary><c>\\.\X:</c> for a drive letter root such as <c>X:\</c>; null for anything else.</summary>
     internal static string? DevicePath(string volumeRootPath) =>
-        volumeRootPath.Length is 2 or 3 && char.IsAsciiLetter(volumeRootPath[0]) && volumeRootPath[1] == ':'
-            && (volumeRootPath.Length == 2 || volumeRootPath[2] == '\\')
+        ScanCoordinator.IsDriveLetterRoot(volumeRootPath)
             ? $@"\\.\{char.ToUpperInvariant(volumeRootPath[0])}:"
             : null;
 

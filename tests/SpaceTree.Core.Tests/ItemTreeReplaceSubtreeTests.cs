@@ -50,7 +50,7 @@ public sealed class ItemTreeReplaceSubtreeTests
         while (stack.TryPop(out var item))
         {
             lines.Add($"{item.FullPath} disk={item.SizeOnDisk} logical={item.LogicalSize} lowerBound={item.IsLowerBound} " +
-                $"flags={item.Flags} carrier={item.HardLinkCarrier?.FullPath}");
+                $"flags={item.Flags} carrier={item.HardLinkCarrier?.FullPath} files={item.Files} folders={item.Folders} modified={item.LastModifiedUtc:O}");
             if (item.Children is { } children)
             {
                 for (var i = children.Count - 1; i >= 0; i--)
@@ -293,7 +293,7 @@ public sealed class ItemTreeReplaceSubtreeTests
     public void given_folder_holding_carrier_and_unreadable_folder_when_removed_then_the_tree_matches_a_scan_from_scratch()
     {
         var tree = Build(
-            Folder(1, 0, @"C:"),
+            Folder(1, 0, @"C:\"),
             Folder(2, 1, "a"),
             File(3, 2, "x", 1000, fileId: 42),
             Folder(4, 2, "Locked", ItemFlags.Unreadable),
@@ -303,6 +303,29 @@ public sealed class ItemTreeReplaceSubtreeTests
 
         tree.Remove(Find(tree, "a"));
 
-        AssertSameTree(Build(Folder(1, 0, @"C:"), Folder(2, 1, "b"), File(3, 2, "x", 1000, fileId: 42), File(4, 1, "c", 3)), tree);
+        AssertSameTree(Build(Folder(1, 0, @"C:\"), Folder(2, 1, "b"), File(3, 2, "x", 1000, fileId: 42), File(4, 1, "c", 3)), tree);
+    }
+
+    [TestMethod]
+    public void given_newest_file_gone_and_folder_dated_anew_when_replaced_then_last_modified_matches_a_scan_from_scratch()
+    {
+        var newest = Modified.AddDays(10);
+        var folderDate = Modified.AddDays(3);
+        var tree = Build(
+            Folder(1, 0, @"C:\"),
+            Folder(2, 1, "Users"),
+            File(3, 2, "old", 5) with { LastModifiedUtc = newest },
+            File(4, 1, "c", 3));
+
+        tree.ReplaceSubtree(Find(tree, "Users"), [Folder(1, 0, @"C:\Users") with { LastModifiedUtc = folderDate }, File(2, 1, "a", 7)]);
+
+        AssertSameTree(
+            Build(
+                Folder(1, 0, @"C:\"),
+                Folder(2, 1, "Users") with { LastModifiedUtc = folderDate },
+                File(3, 2, "a", 7),
+                File(4, 1, "c", 3)),
+            tree);
+        Assert.AreEqual(folderDate, tree.Root.LastModifiedUtc);
     }
 }
