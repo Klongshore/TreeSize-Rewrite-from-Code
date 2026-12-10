@@ -5,7 +5,7 @@ namespace SpaceTree.App;
 
 /// <summary>
 /// Width of the size bar: a row's PercentOfParent (first value) times the available width (second value),
-/// clamped to 0–100 % so a hard link counted elsewhere can't overflow the cell.
+/// clamped to 0–100 % so the bar never overflows the cell.
 /// </summary>
 public sealed class PercentToWidthConverter : IMultiValueConverter
 {

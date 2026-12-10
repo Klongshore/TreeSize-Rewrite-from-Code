@@ -17,7 +17,8 @@ public static class ItemOrder
             SortColumn.Name => (x, y) => StringComparer.OrdinalIgnoreCase.Compare(x.Name, y.Name),
             SortColumn.SizeOnDisk => (x, y) => x.SizeOnDisk.CompareTo(y.SizeOnDisk),
             SortColumn.LogicalSize => (x, y) => x.LogicalSize.CompareTo(y.LogicalSize),
-            SortColumn.PercentOfParent => (x, y) => x.PercentOfParent.CompareTo(y.PercentOfParent),
+            // Siblings share a parent, so their shares compare like the sizes they add to it, with no division.
+            SortColumn.PercentOfParent => (x, y) => x.CountedSizeOnDisk.CompareTo(y.CountedSizeOnDisk),
             SortColumn.Files => (x, y) => x.Files.CompareTo(y.Files),
             SortColumn.Folders => (x, y) => x.Folders.CompareTo(y.Folders),
             SortColumn.LastModified => (x, y) => x.LastModifiedUtc.CompareTo(y.LastModifiedUtc),

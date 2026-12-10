@@ -32,8 +32,9 @@ public partial class MainWindow : Window
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
 
-        // Each new view model starts in its own sort order (Size on Disk descending): show its arrow.
-        TreeGrid.DataContextChanged += (_, _) => ShowSortArrow();
+        // Each new view model starts in its own sort order (Size on Disk descending): show its arrow. Deferred, because
+        // the DataGrid clears every column's arrow when the new Rows reach its ItemsSource, after this event.
+        TreeGrid.DataContextChanged += (_, _) => Dispatcher.BeginInvoke(ShowSortArrow, DispatcherPriority.Loaded);
 
         Loaded += (_, _) =>
         {

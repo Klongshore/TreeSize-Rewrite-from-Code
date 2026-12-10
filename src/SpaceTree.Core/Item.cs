@@ -86,11 +86,12 @@ public sealed class Item
 
     /// <summary>
     /// <see cref="SizeOnDisk"/> as a percentage of the parent's; 0 when the parent's is 0, 100 for the Scan Root.
+    /// A hard link counted elsewhere adds nothing to its parent, so its share is 0: siblings always add up to 100.
     /// </summary>
     public double PercentOfParent =>
         Parent is null ? 100.0
         : Parent.SizeOnDisk == 0 ? 0.0
-        : SizeOnDisk * 100.0 / Parent.SizeOnDisk;
+        : CountedSizeOnDisk * 100.0 / Parent.SizeOnDisk;
 
     public ItemFlags Flags { get; }
 

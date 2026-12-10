@@ -38,11 +38,12 @@ public sealed class RowViewModel : ObservableObject
 
     public string LogicalSizeText => FormatSize(Item.LogicalSize);
 
-    /// <summary>Size on Disk as a percentage of the parent's (0–100 for Items counted in their parent), for the bar.</summary>
+    /// <summary>Size on Disk as a percentage of the parent's, 0–100, for the bar.</summary>
     public double PercentOfParent => Item.PercentOfParent;
 
-    /// <summary>"42.1 %": one decimal, current culture.</summary>
-    public string PercentOfParentText => Item.PercentOfParent.ToString("F1", CultureInfo.CurrentCulture) + " %";
+    /// <summary>"42.1 %": one decimal, current culture; "?" for an Unreadable Item, whose size is unknown.</summary>
+    public string PercentOfParentText =>
+        IsUnreadable ? "?" : Item.PercentOfParent.ToString("F1", CultureInfo.CurrentCulture) + " %";
 
     public long Files => Item.Files;
 
@@ -57,8 +58,9 @@ public sealed class RowViewModel : ObservableObject
     /// <summary>The newest last write time of the Item and anything inside it, in local time.</summary>
     public DateTime LastModified => Item.LastModifiedUtc.ToLocalTime();
 
-    /// <summary>Local date and time in the current culture's short format.</summary>
-    public string LastModifiedText => LastModified.ToString("g", CultureInfo.CurrentCulture);
+    /// <summary>Local date and time in the current culture's short format; blank when the scanner couldn't read a date.</summary>
+    public string LastModifiedText =>
+        Item.LastModifiedUtc == DateTime.MinValue ? "" : LastModified.ToString("g", CultureInfo.CurrentCulture);
 
     /// <summary>A folder that couldn't be read: its size is unknown.</summary>
     public bool IsUnreadable => Item.Flags.HasFlag(ItemFlags.Unreadable);

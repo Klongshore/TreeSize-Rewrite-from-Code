@@ -137,6 +137,21 @@ public sealed class ItemColumnsTests
     }
 
     [TestMethod]
+    public void given_hard_link_counted_elsewhere_when_built_then_its_percent_of_parent_is_0_as_it_adds_nothing_to_the_parent()
+    {
+        var tree = Build(
+            Folder(1, 0, @"C:\"),
+            Folder(2, 1, "a"),
+            File(3, 2, "carrier.bin", 4096, fileId: 7),
+            Folder(4, 1, "b"),
+            File(5, 4, "link.bin", 4096, fileId: 7),
+            File(6, 4, "small.txt", 100));
+
+        Assert.AreEqual(0.0, Find(tree, @"b\link.bin").PercentOfParent);
+        Assert.AreEqual(100.0, Find(tree, @"b\small.txt").PercentOfParent, 1e-9);
+    }
+
+    [TestMethod]
     public void given_items_attached_one_at_a_time_when_the_tree_changes_then_counts_and_dates_update_every_ancestor()
     {
         var builder = new ItemTreeBuilder();

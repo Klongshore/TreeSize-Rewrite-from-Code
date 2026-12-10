@@ -129,6 +129,16 @@ public sealed class RowViewModelTests
         Assert.AreEqual("100.0 %", Row(viewModel, "Data").PercentOfParentText);
         Assert.AreEqual("0.0 %", Row(viewModel, "Users").PercentOfParentText);
         Assert.AreEqual("0.0 %", Row(viewModel, "big.bin").PercentOfParentText, "its parent's size is 0");
+        Assert.AreEqual("?", Row(viewModel, "Locked").PercentOfParentText, "its size is unknown");
+    }
+
+    [TestMethod]
+    public void given_item_with_no_readable_date_when_shown_then_last_modified_is_blank()
+    {
+        var builder = new ItemTreeBuilder();
+        builder.Add(new ItemRecord(1, 0, @"C:\", 0, 0, DateTime.MinValue, ItemFlags.Folder, 0));
+
+        Assert.AreEqual("", new TreeViewModel(builder.Build()).Rows[0].LastModifiedText);
     }
 
     [TestMethod]
