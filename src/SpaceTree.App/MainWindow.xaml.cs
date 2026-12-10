@@ -63,6 +63,7 @@ public partial class MainWindow : Window
             }
         };
         _pane.AvailableTabs.CollectionChanged += (_, _) => UpdateSidePaneMenuItem();
+        InitializeLargestFilesTab();
         UpdateSidePaneMenuItem();
         PaneHost.SizeChanged += (_, _) => ApplyPaneLayout();
         Title = AppInfo.Name;

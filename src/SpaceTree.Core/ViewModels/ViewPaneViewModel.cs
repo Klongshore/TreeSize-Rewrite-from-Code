@@ -78,6 +78,23 @@ public sealed class ViewPaneViewModel : ObservableObject
         }
     }
 
+    /// <summary>How many files Largest Files lists: 100, 500 or 1000.</summary>
+    public int LargestFilesCount
+    {
+        get => _settings.LargestFilesCount;
+        set
+        {
+            if (value == _settings.LargestFilesCount)
+            {
+                return;
+            }
+
+            _settings = _settings with { LargestFilesCount = value };
+            OnPropertyChanged();
+            _save(_settings);
+        }
+    }
+
     public bool IsVisible => IsOpen && AvailableTabs.Count > 0;
 
     /// <summary>Adds a tab unless it is there already. The remembered tab stays as saved even when another is shown for now.</summary>
