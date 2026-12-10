@@ -19,7 +19,6 @@ public partial class MainWindow : Window
     /// <summary>The longest each timer tick spends applying records, so the UI thread stays responsive.</summary>
     private static readonly TimeSpan ApplyBudget = TimeSpan.FromMilliseconds(50);
 
-    private readonly bool _isAdministrator = ScannerChoice.IsAdministrator();
     private readonly IVolumeProvider _volumes = new WindowsVolumeProvider();
     private readonly SingleScan _scans = new();
     private readonly DispatcherTimer _applyTimer;
@@ -218,8 +217,8 @@ public partial class MainWindow : Window
         _applyTimer.Start();
         try
         {
-            // Fast Scan when running as administrator on local NTFS, otherwise Walk Scan (#29 moves this choice into Core).
-            await viewModel.ScanAsync(ScannerChoice.For(root.Volume, _isAdministrator), root);
+            // Fast Scan when running as administrator on local NTFS, otherwise Walk Scan.
+            await viewModel.ScanAsync(ChooseScanner(root), root);
         }
         catch (Exception ex)
         {
