@@ -13,7 +13,10 @@ public static class DataRunDecoder
     /// size of the unsigned length field, its high nibble the size of the signed offset field, which is
     /// relative to the previous run's LCN. An offset field of size 0 marks a sparse run.
     /// </summary>
-    /// <exception cref="InvalidDataException">A run's fields run past the end of the input or are oversized.</exception>
+    /// <exception cref="InvalidDataException">
+    /// A run's fields run past the end of the input or are oversized, a run has no clusters, or an LCN falls
+    /// below 0 or overflows.
+    /// </exception>
     public static IReadOnlyList<DataRun> Decode(ReadOnlySpan<byte> runs)
     {
         var result = new List<DataRun>();
@@ -31,6 +34,10 @@ public static class DataRunDecoder
 
             var clusterCount = (long)ReadUnsigned(runs.Slice(position, lengthSize));
             position += lengthSize;
+            if (clusterCount <= 0)
+            {
+                throw new InvalidDataException($"Data run ending at byte {position} has no clusters.");
+            }
 
             if (offsetSize == 0)
             {
@@ -38,8 +45,14 @@ public static class DataRunDecoder
                 continue;
             }
 
-            lcn += ReadSigned(runs.Slice(position, offsetSize));
+            var offset = ReadSigned(runs.Slice(position, offsetSize));
             position += offsetSize;
+            if (offset > 0 ? lcn > long.MaxValue - offset : lcn + offset < 0)
+            {
+                throw new InvalidDataException($"Data run ending at byte {position} points outside the Volume.");
+            }
+
+            lcn += offset;
             result.Add(new DataRun(lcn, clusterCount));
         }
 

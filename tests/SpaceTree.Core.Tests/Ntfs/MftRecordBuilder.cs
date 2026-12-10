@@ -13,7 +13,7 @@ internal sealed class MftRecordBuilder
 
     private readonly List<byte[]> _attributes = [];
     private int _recordSize = 1024;
-    private int _bytesPerSector = 512;
+    private int _updateSequenceStride = 512;
     private ushort _updateSequenceNumber = 0x0007;
     private ushort _sequenceNumber = 1;
     private bool _inUse = true;
@@ -21,12 +21,12 @@ internal sealed class MftRecordBuilder
     private ulong _baseRecordReference;
     private ushort _nextAttributeId;
 
-    public int BytesPerSector => _bytesPerSector;
+    public int UpdateSequenceStride => _updateSequenceStride;
 
-    public MftRecordBuilder WithSize(int recordSize, int bytesPerSector)
+    public MftRecordBuilder WithSize(int recordSize, int updateSequenceStride)
     {
         _recordSize = recordSize;
-        _bytesPerSector = bytesPerSector;
+        _updateSequenceStride = updateSequenceStride;
         return this;
     }
 
@@ -128,7 +128,7 @@ internal sealed class MftRecordBuilder
     /// <summary>Builds the record as it sits on disk: sector ends hold the update sequence number.</summary>
     public byte[] Build()
     {
-        var sectors = _recordSize / _bytesPerSector;
+        var sectors = _recordSize / _updateSequenceStride;
         var updateSequenceCount = (ushort)(sectors + 1);
         var firstAttributeOffset = Align8(UpdateSequenceOffset + (2 * updateSequenceCount));
         var record = new byte[_recordSize];
@@ -163,7 +163,7 @@ internal sealed class MftRecordBuilder
         BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(UpdateSequenceOffset), _updateSequenceNumber);
         for (var sector = 0; sector < sectors; sector++)
         {
-            var sectorEnd = ((sector + 1) * _bytesPerSector) - 2;
+            var sectorEnd = ((sector + 1) * _updateSequenceStride) - 2;
             var savedValueOffset = UpdateSequenceOffset + 2 + (2 * sector);
             record.AsSpan(sectorEnd, 2).CopyTo(record.AsSpan(savedValueOffset));
             BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(sectorEnd), _updateSequenceNumber);

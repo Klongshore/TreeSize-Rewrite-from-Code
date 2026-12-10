@@ -7,7 +7,7 @@ public sealed class MftRecordParserTests
 {
     private static ParsedRecord Parse(MftRecordBuilder builder, ulong recordNumber = 42)
     {
-        Assert.IsTrue(MftRecordParser.TryParse(builder.Build(), builder.BytesPerSector, recordNumber, out var result));
+        Assert.IsTrue(MftRecordParser.TryParse(builder.Build(), builder.UpdateSequenceStride, recordNumber, out var result));
         return result;
     }
 
@@ -94,6 +94,29 @@ public sealed class MftRecordParserTests
         BitConverter.GetBytes(4096u).CopyTo(record, firstAttribute + 4);
 
         Assert.IsFalse(MftRecordParser.TryParse(record, 512, 42, out _));
+    }
+
+    [TestMethod]
+    [DataRow(1u)]
+    [DataRow(8u)]
+    [DataRow(15u)]
+    public void given_attribute_shorter_than_its_header_when_parsed_then_rejected(uint length)
+    {
+        var record = new MftRecordBuilder().AddFileName(5, "a.txt").Build();
+        int firstAttribute = BitConverter.ToUInt16(record, 0x14);
+        BitConverter.GetBytes(length).CopyTo(record, firstAttribute + 4);
+
+        Assert.IsFalse(MftRecordParser.TryParse(record, 512, 42, out _));
+    }
+
+    [TestMethod]
+    public void given_record_zero_with_runs_offset_inside_attribute_header_when_parsed_then_rejected()
+    {
+        var record = new MftRecordBuilder().AddNonResidentData(allocatedSize: 4096, dataSize: 4096).Build();
+        int firstAttribute = BitConverter.ToUInt16(record, 0x14);
+        BitConverter.GetBytes((ushort)0x10).CopyTo(record, firstAttribute + 0x20);
+
+        Assert.IsFalse(MftRecordParser.TryParse(record, 512, 0, out _));
     }
 
     [TestMethod]

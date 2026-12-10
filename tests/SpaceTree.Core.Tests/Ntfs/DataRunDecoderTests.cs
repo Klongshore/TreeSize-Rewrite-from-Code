@@ -74,6 +74,16 @@ public sealed class DataRunDecoderTests
     }
 
     [TestMethod]
+    [DataRow(new byte[] { 0x18, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00 }, DisplayName = "negative cluster count")]
+    [DataRow(new byte[] { 0x11, 0x00, 0x05, 0x00 }, DisplayName = "zero cluster count")]
+    [DataRow(new byte[] { 0x11, 0x01, 0xFF, 0x00 }, DisplayName = "offset before cluster 0")]
+    [DataRow(new byte[] { 0x81, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F, 0x11, 0x01, 0x01, 0x00 }, DisplayName = "LCN overflow")]
+    public void given_impossible_run_when_decoded_then_invalid_data(byte[] runs)
+    {
+        Assert.ThrowsExactly<InvalidDataException>(() => DataRunDecoder.Decode(runs));
+    }
+
+    [TestMethod]
     public void given_run_truncated_by_end_of_input_when_decoded_then_invalid_data()
     {
         byte[] runs = [0x31, 0x10, 0x00];

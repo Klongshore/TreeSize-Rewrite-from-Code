@@ -21,30 +21,41 @@ public static class MftRecordParser
     private const byte DosNamespace = 2;
 
     private const int StackCopyLimit = 4096;
+    private const int AttributeHeaderLength = 0x10;
+    private const int ResidentHeaderLength = 0x18;
+    private const int NonResidentHeaderLength = 0x40;
+    private const int CompressedHeaderLength = 0x48;
+
+    /// <summary>
+    /// The update-sequence stride NTFS uses for MFT records: 512 bytes, whatever the disk's physical sector size
+    /// (a 4096-byte record on a 4Kn disk still has 8 fixups). Pass this, not <c>BytesPerSector</c>, to
+    /// <see cref="TryParse"/>.
+    /// </summary>
+    public const int UpdateSequenceStride = 512;
 
     /// <summary>
     /// Validates the <c>FILE</c> signature, applies the update-sequence fixups to a copy of
     /// <paramref name="record"/>, and reads the header and attributes.
     /// </summary>
     /// <param name="record">The record exactly as read from disk (BytesPerFileRecordSegment bytes).</param>
-    /// <param name="bytesPerSector">
-    /// The update-sequence stride: the last 2 bytes of every <paramref name="bytesPerSector"/>-byte block must hold the
-    /// update sequence number. The record must hold exactly (update sequence count − 1) such blocks.
+    /// <param name="updateSequenceStride">
+    /// Normally <see cref="UpdateSequenceStride"/>. The last 2 bytes of every block of this size must hold the update
+    /// sequence number, and the record must hold exactly (update sequence count − 1) such blocks.
     /// </param>
     /// <param name="recordNumber">The record's index in the MFT.</param>
     /// <param name="result">The parsed record; null when this returns false.</param>
     /// <returns>False for a bad signature, a failed fixup, or attributes that run past the record.</returns>
-    public static bool TryParse(ReadOnlySpan<byte> record, int bytesPerSector, ulong recordNumber, out ParsedRecord result)
+    public static bool TryParse(ReadOnlySpan<byte> record, int updateSequenceStride, ulong recordNumber, out ParsedRecord result)
     {
         result = null!;
-        if (record.Length < 0x30 || !record.StartsWith("FILE"u8) || bytesPerSector < 2)
+        if (record.Length < 0x30 || !record.StartsWith("FILE"u8) || updateSequenceStride < 2)
         {
             return false;
         }
 
         var copy = record.Length <= StackCopyLimit ? stackalloc byte[record.Length] : new byte[record.Length];
         record.CopyTo(copy);
-        if (!TryApplyFixups(copy, bytesPerSector))
+        if (!TryApplyFixups(copy, updateSequenceStride))
         {
             return false;
         }
@@ -64,11 +75,11 @@ public static class MftRecordParser
         return true;
     }
 
-    private static bool TryApplyFixups(Span<byte> record, int bytesPerSector)
+    private static bool TryApplyFixups(Span<byte> record, int updateSequenceStride)
     {
         int offset = BinaryPrimitives.ReadUInt16LittleEndian(record[0x04..]);
         int count = BinaryPrimitives.ReadUInt16LittleEndian(record[0x06..]);
-        if (count < 2 || offset + (2 * count) > record.Length || (count - 1L) * bytesPerSector != record.Length)
+        if (count < 2 || offset + (2 * count) > record.Length || (count - 1L) * updateSequenceStride != record.Length)
         {
             return false;
         }
@@ -76,7 +87,7 @@ public static class MftRecordParser
         var updateSequenceNumber = record.Slice(offset, 2);
         for (var sector = 0; sector < count - 1; sector++)
         {
-            var sectorEnd = record.Slice(((sector + 1) * bytesPerSector) - 2, 2);
+            var sectorEnd = record.Slice(((sector + 1) * updateSequenceStride) - 2, 2);
             if (!sectorEnd.SequenceEqual(updateSequenceNumber))
             {
                 return false;
@@ -104,7 +115,7 @@ public static class MftRecordParser
                 return true;
             }
 
-            if (position + 0x10 > record.Length)
+            if (position + AttributeHeaderLength > record.Length)
             {
                 return false;
             }
@@ -115,7 +126,7 @@ public static class MftRecordParser
                 return true;
             }
 
-            if (length > (uint)(record.Length - position))
+            if (length < AttributeHeaderLength || length > (uint)(record.Length - position))
             {
                 return false;
             }
@@ -169,7 +180,7 @@ public static class MftRecordParser
     private static bool TryGetResidentValue(ReadOnlySpan<byte> attribute, out ReadOnlySpan<byte> value)
     {
         value = default;
-        if (attribute.Length < 0x18)
+        if (attribute.Length < ResidentHeaderLength)
         {
             return false;
         }
@@ -247,7 +258,8 @@ public static class MftRecordParser
         }
 
         var compressedOrSparse = (flags & (CompressedFlag | SparseFlag)) != 0;
-        if (attribute.Length < (compressedOrSparse ? 0x48 : 0x40))
+        var headerLength = compressedOrSparse ? CompressedHeaderLength : NonResidentHeaderLength;
+        if (attribute.Length < headerLength)
         {
             return false;
         }
@@ -270,7 +282,7 @@ public static class MftRecordParser
         if (recordNumber == 0)
         {
             int runsOffset = BinaryPrimitives.ReadUInt16LittleEndian(attribute[0x20..]);
-            if (runsOffset > attribute.Length)
+            if (runsOffset < headerLength || runsOffset > attribute.Length)
             {
                 return false;
             }

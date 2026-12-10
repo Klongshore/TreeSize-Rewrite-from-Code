@@ -49,8 +49,10 @@ public sealed class ParsedRecord
     public bool HasAttributeList { get; init; }
 
     /// <summary>
-    /// The unnamed non-resident <c>$DATA</c>'s data-run bytes, for record 0 (<c>$MFT</c>) only, so a Fast Scan can
-    /// find every extent of the MFT (decode with <see cref="DataRunDecoder"/>). Null for every other record.
+    /// The data-run bytes of the StartVcn 0 piece of the unnamed non-resident <c>$DATA</c>, for record 0 (<c>$MFT</c>)
+    /// only, so a Fast Scan can locate the MFT (decode with <see cref="DataRunDecoder"/>). Null for every other record.
+    /// When record 0 has an <c>$ATTRIBUTE_LIST</c> (a heavily fragmented MFT), later pieces of its <c>$DATA</c> live in
+    /// extension records, and these runs cover only the start of the MFT.
     /// </summary>
     public byte[]? DataRuns { get; init; }
 }
