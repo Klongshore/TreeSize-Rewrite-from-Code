@@ -32,32 +32,33 @@ internal sealed class ItemContextMenu
         var paths = menu.TargetItems().Select(i => i.FullPath).ToList();
         if (ShellMenuPolicy.SharedParent(paths) is not null && PresentationSource.FromVisual(owner) is HwndSource window)
         {
+            ShellMenuOutcome outcome;
             try
             {
-                if (ShowShellMenu(window, menu, paths, screenPoint, extended))
-                {
-                    return;
-                }
+                outcome = ShellContextMenu.Show(
+                    window, paths, (int)screenPoint.X, (int)screenPoint.Y, extended,
+                    menu.RecycleCommand.CanExecute(null), menu.ShowRefresh, menu.ShowInTreeCommand.CanExecute(null));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                // Falls through to the WPF menu.
+                System.Diagnostics.Debug.WriteLine(ex);
+                outcome = ShellMenuOutcome.Unavailable;
+            }
+
+            if (outcome != ShellMenuOutcome.Unavailable)
+            {
+                Run(outcome, menu, paths);
+                return;
             }
         }
 
         ShowWpfMenu(owner, menu, screenPoint);
     }
 
-    /// <returns>False when the Windows menu couldn't be shown.</returns>
-    private bool ShowShellMenu(HwndSource window, ItemMenuViewModel menu, IReadOnlyList<string> paths, Point screenPoint, bool extended)
+    private void Run(ShellMenuOutcome outcome, ItemMenuViewModel menu, IReadOnlyList<string> paths)
     {
-        var outcome = ShellContextMenu.Show(
-            window, paths, (int)screenPoint.X, (int)screenPoint.Y, extended,
-            menu.RecycleCommand.CanExecute(null), menu.ShowRefresh, menu.ShowInTreeCommand.CanExecute(null));
         switch (outcome)
         {
-            case ShellMenuOutcome.Unavailable:
-                return false;
             case ShellMenuOutcome.ShowInTree:
                 menu.ShowInTreeCommand.Execute(null);
                 break;
@@ -74,8 +75,6 @@ internal sealed class ItemContextMenu
                 _afterShellCommand(paths);
                 break;
         }
-
-        return true;
     }
 
     private void ShowWpfMenu(FrameworkElement owner, ItemMenuViewModel menu, Point screenPoint)

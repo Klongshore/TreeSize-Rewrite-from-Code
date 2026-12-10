@@ -88,6 +88,8 @@ public partial class MainWindow : IClipboard
             TreeGrid.UpdateLayout();
             TreeGrid.ScrollIntoView(row);
         }
+
+        view.ScrollToPathHandled();
     }
 
     /// <summary>Copies the grid's selection (Ctrl/Shift-click) to the view model.</summary>

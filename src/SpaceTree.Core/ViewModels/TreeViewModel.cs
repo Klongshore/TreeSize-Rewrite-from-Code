@@ -164,6 +164,9 @@ public sealed class TreeViewModel : ObservableObject
     /// </summary>
     public string? ScrollToPath { get; private set; }
 
+    /// <summary>The App calls this once it has scrolled to <see cref="ScrollToPath"/> for Show in tree, so a later Catch-up that changes nothing doesn't scroll back to it.</summary>
+    public void ScrollToPathHandled() => ScrollToPath = null;
+
     /// <summary>
     /// Show in tree: expands every folder from the Scan Root down to <paramref name="item"/>, selects its row and sets
     /// <see cref="ScrollToPath"/> to it. <see cref="ScrollToPath"/> is announced even when its value is the same, so the grid scrolls again.
