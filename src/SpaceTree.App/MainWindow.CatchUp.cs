@@ -48,10 +48,6 @@ public partial class MainWindow
             {
                 LiveIndicator.Visibility = _liveUpdates.IsTicking ? Visibility.Visible : Visibility.Collapsed;
             }
-            else if (e.PropertyName == nameof(LiveUpdates.IsAvailable))
-            {
-                LiveUpdatesMenuItem.ToolTip = _liveUpdates.IsAvailable ? null : "Needs an NTFS drive and administrator rights";
-            }
         };
         UpdateLiveUpdatesAvailability();
         Deactivated += MainWindow_Deactivated;
@@ -62,13 +58,17 @@ public partial class MainWindow
     /// <summary>A tick runs on a timer thread: the Catch-up itself runs on the UI thread, where the tree may be changed.</summary>
     private async Task RunLiveCatchUpAsync()
     {
-        var catchUp = await Dispatcher.InvokeAsync(() => RunCatchUpAsync(throttled: false));
+        // A menu may have opened, or the window lost focus, between the timer firing and this running: look again here.
+        var catchUp = await Dispatcher.InvokeAsync(() => _liveUpdates.IsTicking ? RunCatchUpAsync(throttled: false) : Task.CompletedTask);
         await catchUp;
     }
 
     /// <summary>Live Updates work wherever a Catch-up does: on the Scan Root's Volume when it is NTFS and the app is administrator.</summary>
-    private void UpdateLiveUpdatesAvailability() =>
+    private void UpdateLiveUpdatesAvailability()
+    {
         _liveUpdates.IsAvailable = _catchUp is { } catchUp && _shownRoot is { } root && catchUp.IsAvailableFor(root.Volume);
+        LiveUpdatesMenuItem.ToolTip = _liveUpdates.IsAvailable ? null : "Needs an NTFS drive and administrator rights";
+    }
 
     /// <summary>The WPF right-click menu of the grid is open: no tick may change the tree under it.</summary>
     private void HookGridContextMenu()
