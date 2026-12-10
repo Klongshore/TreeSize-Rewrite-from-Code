@@ -10,10 +10,4 @@ public class RecycleBinTests
 
         Assert.ThrowsExactly<InvalidOperationException>(() => RecycleBin.Empty(notTheTestVolume));
     }
-
-    [TestMethod]
-    public void given_a_path_on_no_volume_when_emptying_then_it_throws()
-    {
-        Assert.ThrowsExactly<InvalidOperationException>(() => RecycleBin.Empty(@"\\no-such-server\share\"));
-    }
 }

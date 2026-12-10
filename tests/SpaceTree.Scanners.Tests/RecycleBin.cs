@@ -28,8 +28,8 @@ public static partial class RecycleBin
     {
         EnsureTestVolume(root);
         var hr = SHEmptyRecycleBinW(IntPtr.Zero, root, NoConfirmationNoProgressNoSound);
-        // S_FALSE-like "already empty" results are fine; real failures are negative.
-        if (hr < 0 && hr != unchecked((int)0x8000FFFF) /* E_UNEXPECTED: bin already empty */)
+        // An already-empty bin reports S_OK, E_UNEXPECTED or "not found", depending on the Windows version.
+        if (hr < 0 && hr is not (unchecked((int)0x8000FFFF) or unchecked((int)0x80070002) or unchecked((int)0x80070003)))
         {
             Marshal.ThrowExceptionForHR(hr);
         }

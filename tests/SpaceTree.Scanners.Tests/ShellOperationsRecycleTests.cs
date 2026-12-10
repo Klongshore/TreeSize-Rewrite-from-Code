@@ -8,6 +8,7 @@ namespace SpaceTree.Scanners.Tests;
 /// </summary>
 [TestClass]
 [TestCategory("NtfsVolume")]
+[DoNotParallelize]
 public class ShellOperationsRecycleTests
 {
     private string _volume = "";
@@ -29,10 +30,16 @@ public class ShellOperationsRecycleTests
             return;
         }
 
-        RecycleBin.Empty(_volume);
-        if (Directory.Exists(_folder))
+        try
         {
-            Directory.Delete(_folder, recursive: true);
+            if (Directory.Exists(_folder))
+            {
+                Directory.Delete(_folder, recursive: true);
+            }
+        }
+        finally
+        {
+            RecycleBin.Empty(_volume);
         }
     }
 
