@@ -123,11 +123,19 @@ public sealed class WalkScannerTests
             Assert.AreEqual(0, mklink.ExitCode, "mklink /J failed");
         }
 
-        var (_, records) = await ScanAsync(CancellationToken.None);
+        try
+        {
+            var (_, records) = await ScanAsync(CancellationToken.None);
 
-        CollectionAssert.AreEquivalent(
-            new[] { "|Folder|0", "Target|Folder|0", @"Target\data.bin|None|100", "Junction|Folder|0" },
-            Describe(records));
+            CollectionAssert.AreEquivalent(
+                new[] { "|Folder|0", "Target|Folder|0", @"Target\data.bin|None|100", "Junction|Folder|0" },
+                Describe(records));
+        }
+        finally
+        {
+            // Remove the junction itself first; a recursive delete can fail on it.
+            Directory.Delete(junction);
+        }
     }
 
     [TestMethod]
