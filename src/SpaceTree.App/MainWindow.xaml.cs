@@ -57,7 +57,7 @@ public partial class MainWindow : Window
             // Loading an Index and listing the Volumes read the disk: keep the window responsive meanwhile.
             plan = await Task.Run(() =>
             {
-                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, _ => _scanner, TimeProvider.System);
+                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, root => ScannerChoice.For(root.Volume, _isAdministrator), TimeProvider.System);
                 return _launch.Plan(scanRootPath);
             });
         }
