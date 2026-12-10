@@ -1,4 +1,6 @@
-# TreeSize Rewrite
+# SpaceTree
+
+_SpaceTree is a working name; a final name is still to be chosen._
 
 A Windows desktop app that shows where the space on a drive goes: every folder and file, ranked by how much space it uses.
 
@@ -30,11 +32,19 @@ _Avoid_: Cache, snapshot, database, disk map
 Bringing an Index up to date by reading only the changes the NTFS change journal recorded since the Index was saved.
 _Avoid_: Incremental scan, delta scan, sync
 
+**Stale**:
+Describes results shown from an Index while the Scan or Catch-up that will update them is still running.
+_Avoid_: Cached, old, outdated
+
 **Refresh**:
 Re-examining one folder (and everything below it) on user request.
 _Avoid_: Rescan, reload
 
 ### Sizes
+
+**Unreadable Folder**:
+A folder the app was denied access to; its size is unknown, so every folder above it shows an "at least" total.
+_Avoid_: Locked folder, protected folder, error folder
 
 **Size on Disk**:
 The space an item actually occupies on the Volume; the default sort key.
