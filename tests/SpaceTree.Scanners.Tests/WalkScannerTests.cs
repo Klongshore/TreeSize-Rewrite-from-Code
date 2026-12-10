@@ -153,6 +153,9 @@ public sealed class WalkScannerTests
     {
         CreateWideAndDeepTree();
 
+        // NTFS updates a folder's entry in its parent's listing lazily; the first walk that opens each folder settles them.
+        await ScanAsync(CancellationToken.None, new WalkScanner(workerCount: 1));
+
         var (parallelOutcome, parallel) = await ScanAsync(CancellationToken.None, new WalkScanner());
         var (singleOutcome, single) = await ScanAsync(CancellationToken.None, new WalkScanner(workerCount: 1));
 
