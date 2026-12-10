@@ -8,7 +8,7 @@ namespace SpaceTree.Core;
 /// </summary>
 public sealed class ItemTreeBuilder
 {
-    private readonly Dictionary<ulong, Item> _itemsById = [];
+    private readonly Dictionary<ulong, Item> _itemsById;
 
     /// <summary>Items whose parent hasn't arrived yet, keyed by that parent's Id.</summary>
     private readonly Dictionary<ulong, List<Item>> _waitingForParent = [];
@@ -21,6 +21,17 @@ public sealed class ItemTreeBuilder
 
     private Item? _root;
     private ItemTree? _tree;
+
+    public ItemTreeBuilder()
+        : this(0)
+    {
+    }
+
+    /// <param name="capacity">How many Items are expected; sizing for them up front avoids rehashing.</param>
+    public ItemTreeBuilder(int capacity)
+    {
+        _itemsById = new Dictionary<ulong, Item>(Math.Max(capacity, 0));
+    }
 
     /// <summary>True once the Scan Root (ParentId 0) has been added.</summary>
     internal bool HasRoot => _root is not null;

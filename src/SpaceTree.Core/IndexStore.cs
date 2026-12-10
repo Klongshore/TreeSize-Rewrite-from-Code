@@ -260,7 +260,8 @@ public sealed class IndexStore
 
         var (indexKey, scanRootPath, scanKind, scannedAtUtc, journal, itemCount) = header;
 
-        var builder = new ItemTreeBuilder();
+        // The count comes from the file, so cap it: a corrupt header must not trigger a huge allocation.
+        var builder = new ItemTreeBuilder((int)Math.Min(itemCount, 1 << 24));
         for (long i = 0; i < itemCount; i++)
         {
             var id = reader.ReadUInt64();
