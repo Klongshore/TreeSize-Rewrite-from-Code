@@ -32,7 +32,7 @@ internal enum ShellMenuOutcome
 
 /// <summary>
 /// The real Windows right-click menu (<c>IContextMenu</c>) for Items that share a parent folder, with the app's own
-/// items on top and the shell's Delete taken out. Hand-written COM interfaces, as in <see cref="ShellOperations"/>.
+/// items on top and the shell's Delete taken out. Hand-written COM interfaces, as in <see cref="SpaceTree.Scanners.ShellOperations"/>.
 /// Must run on the UI (STA) thread. Windows-only.
 /// </summary>
 internal static class ShellContextMenu
