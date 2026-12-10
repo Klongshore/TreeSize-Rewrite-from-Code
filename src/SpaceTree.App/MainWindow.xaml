@@ -7,9 +7,12 @@
         <local:LevelToIndentConverter x:Key="LevelToIndent" />
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </Window.Resources>
-    <DockPanel>
+    <Grid>
+    <local:VolumePickerView x:Name="Picker" />
+    <DockPanel x:Name="TreePanel" Visibility="Collapsed">
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8">
-            <Button x:Name="ChooseFolderButton" Content="Choose folder…" Padding="12,4" Click="ChooseFolder_Click" />
+            <TextBlock x:Name="ScanRootText" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Content="Change…" Padding="12,4" Margin="12,0,0,0" Click="Change_Click" />
             <TextBlock x:Name="StatusText" Margin="12,0,0,0" VerticalAlignment="Center" />
         </StackPanel>
         <DataGrid x:Name="TreeGrid"
@@ -49,4 +52,5 @@
             </DataGrid.Columns>
         </DataGrid>
     </DockPanel>
+    </Grid>
 </Window>

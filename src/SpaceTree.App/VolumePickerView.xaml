@@ -1,0 +1,33 @@
+﻿<UserControl x:Class="SpaceTree.App.VolumePickerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="8">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,8">
+            <Button Content="Scan Volume" Padding="12,4" IsDefault="True"
+                    Command="{Binding ScanVolumeCommand}"
+                    CommandParameter="{Binding SelectedItem.Volume, ElementName=VolumeList}" />
+            <Button Content="Scan folder…" Padding="12,4" Margin="8,0,0,0" Click="ScanFolder_Click" />
+            <Button Content="Reload" Padding="12,4" Margin="8,0,0,0" Command="{Binding ReloadCommand}" />
+        </StackPanel>
+        <ListView x:Name="VolumeList" ItemsSource="{Binding Volumes}" SelectionMode="Single">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="Drive" Width="70" DisplayMemberBinding="{Binding RootPath}" />
+                    <GridViewColumn Header="Label" Width="160" DisplayMemberBinding="{Binding Label}" />
+                    <GridViewColumn Header="Type" Width="90" DisplayMemberBinding="{Binding KindText}" />
+                    <GridViewColumn Header="File system" Width="90" DisplayMemberBinding="{Binding FileSystem}" />
+                    <GridViewColumn Header="Used" Width="90" DisplayMemberBinding="{Binding UsedText}" />
+                    <GridViewColumn Header="Free" Width="90" DisplayMemberBinding="{Binding FreeText}" />
+                    <GridViewColumn Header="" Width="120">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <ProgressBar Width="100" Height="10" Minimum="0" Maximum="1"
+                                             Value="{Binding UsedFraction, Mode=OneWay}" />
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</UserControl>
