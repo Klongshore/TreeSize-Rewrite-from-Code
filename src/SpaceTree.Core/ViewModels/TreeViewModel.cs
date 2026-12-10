@@ -29,6 +29,9 @@ public sealed class TreeViewModel : ObservableObject
     private bool _staleUpdateFailed;
     private RowViewModel? _selectedRow;
     private ScanOutcome? _outcome;
+
+    /// <summary>Folders a Refresh is running for.</summary>
+    private readonly HashSet<Item> _refreshing = [];
     private SortColumn _sortColumn = SortColumn.SizeOnDisk;
     private SortDirection _sortDirection = SortDirection.Descending;
     private IComparer<Item> _order = ItemOrder.Default;
@@ -118,6 +121,18 @@ public sealed class TreeViewModel : ObservableObject
         get => _selectedRow;
         set => SetProperty(ref _selectedRow, value);
     }
+
+    /// <summary>
+    /// Every selected row (Ctrl/Shift-click), kept up to date by the App. <see cref="ReplaceTree"/> and
+    /// <see cref="RefreshFolderAsync"/> select the same paths again.
+    /// </summary>
+    public ObservableCollection<RowViewModel> SelectedRows { get; } = [];
+
+    /// <summary>
+    /// The scanner and Scan Root for a Refresh of the folder at a path: a Walk Scan of just that folder. Refresh does
+    /// nothing while it is null.
+    /// </summary>
+    public Func<string, (IScanner Scanner, ScanRoot Root)>? RefreshScanFor { get; set; }
 
     /// <summary>The topmost row the grid shows, kept up to date by the App so <see cref="ReplaceTree"/> can keep the scroll position.</summary>
     public RowViewModel? FirstVisibleRow { get; set; }
@@ -295,34 +310,155 @@ public sealed class TreeViewModel : ObservableObject
             throw new InvalidOperationException("A tree filled by a live Scan can't be replaced.");
         }
 
-        var expanded = Rows.Where(r => r.IsExpanded).Select(r => PathBelowRoot(r.Item)).ToList();
-        var selected = SelectedRow is { } selectedRow ? PathBelowRoot(selectedRow.Item) : null;
-        var firstVisible = FirstVisibleRow is { } firstVisibleRow ? PathBelowRoot(firstVisibleRow.Item) : null;
+        var view = SaveView();
+        Tree = newTree;
+        RestoreView(view);
+        StaleSince = null;
+        _staleUpdateFailed = false;
+    }
 
+    /// <summary>
+    /// Refresh: Walk Scans the folder at <paramref name="path"/> (a file's parent folder for a file) with
+    /// <see cref="RefreshScanFor"/> and puts the result in the tree in place of what was below it, updating the totals
+    /// of every folder above it. Expanded folders, the selection and the first visible row are kept by path, as in
+    /// <see cref="ReplaceTree"/>. Meanwhile the folder's row is <see cref="RowViewModel.IsRefreshing"/>. Call it on the
+    /// UI thread.
+    /// </summary>
+    /// <returns>
+    /// True when the tree was updated; false when there was nothing to refresh (no tree, a live Scan running, no such
+    /// path, a Refresh of that folder already running) or the Scan failed or didn't complete, leaving the tree as it was.
+    /// </returns>
+    public async Task<bool> RefreshFolderAsync(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (Tree is not { } tree || IsScanning || RefreshScanFor is not { } scanFor || FindByFullPath(tree.Root, path) is not { } item)
+        {
+            return false;
+        }
+
+        var folder = item.IsFolder ? item : item.Parent!;
+        if (!_refreshing.Add(folder))
+        {
+            return false;
+        }
+
+        SetRefreshing(folder, true);
+        try
+        {
+            var sink = new ChannelItemSink();
+            ScanOutcome outcome;
+            try
+            {
+                var (scanner, root) = scanFor(folder.FullPath);
+                outcome = await scanner.ScanAsync(root, sink, progress: null, CancellationToken.None);
+            }
+            catch (Exception)
+            {
+                // The folder couldn't be scanned (the Volume went away, say): what is shown stays as it was.
+                return false;
+            }
+
+            // Another Refresh or a tree swap may have taken the folder out of the tree meanwhile.
+            if (!outcome.Completed || !ReferenceEquals(Tree, tree) || !tree.Contains(folder))
+            {
+                return false;
+            }
+
+            var records = new List<ItemRecord>();
+            while (sink.TryTake(out var record))
+            {
+                records.Add(record);
+            }
+
+            var view = SaveView();
+            tree.ReplaceSubtree(folder, records);
+            RestoreView(view);
+            return true;
+        }
+        finally
+        {
+            _refreshing.Remove(folder);
+            SetRefreshing(folder, false);
+        }
+    }
+
+    private void SetRefreshing(Item folder, bool isRefreshing)
+    {
+        if (RowOf(folder) is { } row)
+        {
+            row.IsRefreshing = isRefreshing;
+        }
+    }
+
+    /// <summary>The Item at a full path (ignoring case), or null when the tree has none.</summary>
+    private static Item? FindByFullPath(Item root, string path)
+    {
+        var rootPath = root.Name;
+        if (!path.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var below = path[rootPath.Length..];
+        if (below.Length > 0 && !rootPath.EndsWith('\\'))
+        {
+            if (below[0] != '\\')
+            {
+                return null;
+            }
+
+            below = below[1..];
+        }
+
+        var names = below.Split('\\', StringSplitOptions.RemoveEmptyEntries).ToList();
+        return Find(root, names) is (var item, Whole: true) ? item : null;
+    }
+
+    /// <summary>The expanded, selected and first visible rows, by path below the Scan Root, to show again after the tree changed.</summary>
+    private sealed record ViewPaths(List<List<string>> Expanded, List<string>? Selected, List<List<string>> AllSelected, List<string>? FirstVisible);
+
+    private ViewPaths SaveView() => new(
+        Rows.Where(r => r.IsExpanded).Select(r => PathBelowRoot(r.Item)).ToList(),
+        SelectedRow is { } selectedRow ? PathBelowRoot(selectedRow.Item) : null,
+        SelectedRows.Select(r => PathBelowRoot(r.Item)).ToList(),
+        FirstVisibleRow is { } firstVisibleRow ? PathBelowRoot(firstVisibleRow.Item) : null);
+
+    /// <summary>
+    /// Shows <see cref="Tree"/> afresh, expanding, selecting and scrolling to the paths in <paramref name="view"/> it
+    /// still has; those no longer there are dropped.
+    /// </summary>
+    private void RestoreView(ViewPaths view)
+    {
+        var tree = Tree!;
         SelectedRow = null;
+        SelectedRows.Clear();
         FirstVisibleRow = null;
         Rows.Clear();
-        Tree = newTree;
-        var root = new RowViewModel(newTree.Root, level: 0);
-        Rows.Add(root);
+        Rows.Add(NewRow(tree.Root, level: 0));
 
         // Rows were in display order, so every expanded folder's parent is expanded (and its row visible) before it.
-        foreach (var path in expanded)
+        foreach (var path in view.Expanded)
         {
-            if (Find(newTree.Root, path) is (var item, Whole: true) && RowOf(item) is { } row)
+            if (Find(tree.Root, path) is (var item, Whole: true) && RowOf(item) is { } row)
             {
                 Expand(row);
             }
         }
 
-        if (selected is not null && Find(newTree.Root, selected) is (var selectedItem, Whole: true))
+        if (view.Selected is not null && Find(tree.Root, view.Selected) is (var selectedItem, Whole: true))
         {
             SelectedRow = RowOf(selectedItem);
         }
 
-        ScrollToPath = firstVisible is not null ? Find(newTree.Root, firstVisible).Item.FullPath : null;
-        StaleSince = null;
-        _staleUpdateFailed = false;
+        foreach (var path in view.AllSelected)
+        {
+            if (Find(tree.Root, path) is (var item, Whole: true) && RowOf(item) is { } row && !SelectedRows.Contains(row))
+            {
+                SelectedRows.Add(row);
+            }
+        }
+
+        ScrollToPath = view.FirstVisible is not null ? Find(tree.Root, view.FirstVisible).Item.FullPath : null;
     }
 
     /// <summary>The Names from just below the Scan Root down to <paramref name="item"/>.</summary>
@@ -358,6 +494,8 @@ public sealed class TreeViewModel : ObservableObject
 
         return (item, true);
     }
+
+    private RowViewModel NewRow(Item item, int level) => new(item, level) { IsRefreshing = _refreshing.Contains(item) };
 
     private RowViewModel? RowOf(Item item) => Rows.FirstOrDefault(r => ReferenceEquals(r.Item, item));
 
@@ -403,7 +541,7 @@ public sealed class TreeViewModel : ObservableObject
         var index = IndexOf(row);
         foreach (var child in SortedChildren(row.Item))
         {
-            Rows.Insert(++index, new RowViewModel(child, row.Level + 1));
+            Rows.Insert(++index, NewRow(child, row.Level + 1));
         }
 
         row.IsExpanded = true;
@@ -433,7 +571,7 @@ public sealed class TreeViewModel : ObservableObject
     private void ShowRoot(ItemTree tree)
     {
         Tree = tree;
-        var root = new RowViewModel(tree.Root, level: 0);
+        var root = NewRow(tree.Root, level: 0);
         Rows.Add(root);
         Expand(root);
 
@@ -505,7 +643,7 @@ public sealed class TreeViewModel : ObservableObject
         {
             if (!shown.Contains(child))
             {
-                Rows.Insert(position++, new RowViewModel(child, childLevel));
+                Rows.Insert(position++, NewRow(child, childLevel));
                 continue;
             }
 

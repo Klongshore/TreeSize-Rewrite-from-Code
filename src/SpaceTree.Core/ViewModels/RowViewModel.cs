@@ -7,6 +7,7 @@ namespace SpaceTree.Core.ViewModels;
 public sealed class RowViewModel : ObservableObject
 {
     private bool _isExpanded;
+    private bool _isRefreshing;
 
     internal RowViewModel(Item item, int level)
     {
@@ -26,6 +27,13 @@ public sealed class RowViewModel : ObservableObject
     {
         get => _isExpanded;
         internal set => SetProperty(ref _isExpanded, value);
+    }
+
+    /// <summary>True while a Refresh of this folder runs, for a spinner.</summary>
+    public bool IsRefreshing
+    {
+        get => _isRefreshing;
+        internal set => SetProperty(ref _isRefreshing, value);
     }
 
     public bool HasChildren => Item.Children is { Count: > 0 };
