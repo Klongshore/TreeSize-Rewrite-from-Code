@@ -44,6 +44,10 @@ _Avoid_: Cached, old, outdated
 Re-examining one folder (and everything below it) on user request.
 _Avoid_: Rescan, reload
 
+**Live Updates**:
+Repeating a Catch-up every few seconds while SpaceTree is the active window, so the tree stays current without a Refresh.
+_Avoid_: Watching, auto-refresh, sync
+
 ### Sizes
 
 **Unreadable Folder**:
@@ -66,8 +70,30 @@ _Avoid_: Node, entry, object
 A junction, symbolic link or extra hard link; never followed, and the space behind it is counted once per Volume.
 _Avoid_: Shortcut, reparse point (in UI text)
 
+### Finding space
+
+**Filter**:
+Showing only the Items whose names match a pattern, together with the folders above them; sizes stay the real sizes.
+_Avoid_: Search, find, query
+
+**File Type**:
+The part of a file's name after its last dot, ignoring case; a file without one has "no extension". Folders have no File Type.
+_Avoid_: Extension (in UI text), format, kind, category
+
+**Largest Files**:
+The files below the Scan Root ranked by Size on Disk, whatever folder they are in.
+_Avoid_: Top files, biggest files, hogs
+
+**Treemap**:
+A picture of the tree in which every Item is a box whose area is its Size on Disk, nested inside its folder's box.
+_Avoid_: Map, heat map, block view
+
 ### Actions
 
 **Recycle**:
 Moving an Item to the Windows Recycle Bin after the user confirms.
 _Avoid_: Delete, trash, remove
+
+**Permanent Delete**:
+Removing an Item without the Recycle Bin, after the user confirms it can't be undone.
+_Avoid_: Delete (on its own), erase, shred, purge
