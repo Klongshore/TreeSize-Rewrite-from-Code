@@ -83,9 +83,28 @@ public sealed class FilterResult
             below[parents[i]] += below[i] + (isMatch[i] ? 1 : 0);
         }
 
-        var matches = new HashSet<Item>();
-        var visible = new HashSet<Item>();
-        var matchCounts = new Dictionary<Item, int>();
+        // Sized up front: growing a set of a million Items rehashes it again and again.
+        int matchTotal = 0, visibleTotal = 0, folderTotal = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (isMatch[i])
+            {
+                matchTotal++;
+            }
+
+            if (i == 0 || isMatch[i] || below[i] > 0)
+            {
+                visibleTotal++;
+                if (items[i].Children is not null)
+                {
+                    folderTotal++;
+                }
+            }
+        }
+
+        var matches = new HashSet<Item>(matchTotal);
+        var visible = new HashSet<Item>(visibleTotal);
+        var matchCounts = new Dictionary<Item, int>(folderTotal);
         for (var i = 0; i < count; i++)
         {
             if (isMatch[i])

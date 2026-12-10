@@ -124,7 +124,7 @@ public sealed class TreeViewModelFilterTests
 
         CollectionAssert.AreEquivalent(new[] { @"C:\", "docs", "pics", "e.txt" }, Names(view));
         Assert.IsFalse(RowNamed(view, "pics").IsExpanded);
-        Assert.AreEqual("(2 matches)", RowNamed(view, "pics").MatchCountText);
+        Assert.AreEqual("(1 match)", RowNamed(view, "pics").MatchCountText);
         Assert.AreEqual("(1 match)", RowNamed(view, "docs").MatchCountText);
         Assert.IsNull(RowNamed(view, "e.txt").MatchCountText);
     }

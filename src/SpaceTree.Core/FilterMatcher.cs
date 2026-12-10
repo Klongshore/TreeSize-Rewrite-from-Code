@@ -12,12 +12,18 @@ public sealed class FilterMatcher
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
 
     private readonly string _substring;
-    private readonly Regex? _wildcard;
+    /// <summary>After this many names a wildcard is compiled: building the compiled form costs more than it saves on a small tree.</summary>
+    private const int CompileAfter = 20_000;
 
-    private FilterMatcher(string substring, Regex? wildcard)
+    private Regex? _wildcard;
+    private readonly TimeSpan _timeout;
+    private int _checked;
+
+    private FilterMatcher(string substring, Regex? wildcard, TimeSpan timeout)
     {
         _substring = substring;
         _wildcard = wildcard;
+        _timeout = timeout;
     }
 
     /// <summary>The trimmed pattern this matcher was made from.</summary>
@@ -36,14 +42,14 @@ public sealed class FilterMatcher
 
         if (trimmed.AsSpan().IndexOfAny('*', '?') < 0)
         {
-            return new FilterMatcher(trimmed, null);
+            return new FilterMatcher(trimmed, null, regexTimeout);
         }
 
         var regex = new Regex(
             "^" + Regex.Escape(trimmed).Replace("\\*", ".*").Replace("\\?", ".") + "$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
             regexTimeout);
-        return new FilterMatcher(trimmed, regex);
+        return new FilterMatcher(trimmed, regex, regexTimeout);
     }
 
     /// <summary>True when <paramref name="name"/> matches. A wildcard match that times out counts as no match.</summary>
@@ -52,6 +58,11 @@ public sealed class FilterMatcher
         if (_wildcard is null)
         {
             return name.Contains(_substring, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (++_checked == CompileAfter)
+        {
+            _wildcard = new Regex(_wildcard.ToString(), _wildcard.Options | RegexOptions.Compiled, _timeout);
         }
 
         try
