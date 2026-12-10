@@ -1,24 +1,202 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace SpaceTree.Core.ViewModels;
 
-/// <summary>The Item tree flattened into the list of currently visible rows, for a virtualised grid.</summary>
+/// <summary>
+/// The Item tree flattened into the list of currently visible rows, for a virtualised grid.
+/// Either shows a finished tree, or runs a Scan whose records the UI thread applies with <see cref="ApplyPendingRecords"/>.
+/// </summary>
 public sealed class TreeViewModel : ObservableObject
 {
+    /// <summary>How many records are applied between checks of the time budget.</summary>
+    private const int RecordsPerBudgetCheck = 256;
+
+    private readonly ItemTreeBuilder _builder = new();
+    private ItemTree? _tree;
+    private ChannelItemSink? _sink;
+    private CancellationTokenSource? _cancellation;
+    private Task<ScanOutcome>? _scannerTask;
+    private ScanProgress? _latestProgress;
+    private ScanProgress? _shownProgress;
+    private long _recordsApplied;
+    private ScanStatus _status;
+    private long _itemsFound;
+    private string? _currentPath;
+
+    /// <summary>An empty view, ready for <see cref="ScanAsync"/>.</summary>
+    public TreeViewModel()
+    {
+    }
+
+    /// <summary>A view of a finished tree.</summary>
     public TreeViewModel(ItemTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
-        Tree = tree;
-        var root = new RowViewModel(tree.Root, level: 0);
-        Rows.Add(root);
-        Expand(root);
+        ShowRoot(tree);
     }
 
-    public ItemTree Tree { get; }
+    /// <summary>The tree shown; null until a Scan has found its Scan Root.</summary>
+    public ItemTree? Tree
+    {
+        get => _tree;
+        private set => SetProperty(ref _tree, value);
+    }
 
     /// <summary>Visible rows, in display order.</summary>
     public ObservableCollection<RowViewModel> Rows { get; } = [];
+
+    public ScanStatus Status
+    {
+        get => _status;
+        private set
+        {
+            if (SetProperty(ref _status, value))
+            {
+                OnPropertyChanged(nameof(IsScanning));
+                OnPropertyChanged(nameof(Banner));
+                OnPropertyChanged(nameof(ProgressText));
+            }
+        }
+    }
+
+    public bool IsScanning => Status == ScanStatus.Scanning;
+
+    /// <summary>A warning to show above the tree, or null when there is none.</summary>
+    public string? Banner => Status != ScanStatus.Cancelled ? null
+        : _scannerTask?.IsFaulted == true ? "Scan failed: results incomplete"
+        : "Scan cancelled: results incomplete";
+
+    /// <summary>Items the Scan has found so far.</summary>
+    public long ItemsFound
+    {
+        get => _itemsFound;
+        private set
+        {
+            if (SetProperty(ref _itemsFound, value))
+            {
+                OnPropertyChanged(nameof(ProgressText));
+            }
+        }
+    }
+
+    /// <summary>The folder the Scan was listing at its last progress report.</summary>
+    public string? CurrentPath
+    {
+        get => _currentPath;
+        private set
+        {
+            if (SetProperty(ref _currentPath, value))
+            {
+                OnPropertyChanged(nameof(ProgressText));
+            }
+        }
+    }
+
+    /// <summary>Status bar text: "Scanning… 123,456 Items, C:\Windows" while scanning, then the Item count.</summary>
+    public string ProgressText => Status switch
+    {
+        ScanStatus.Idle => "",
+        ScanStatus.Scanning when CurrentPath is not null =>
+            string.Format(CultureInfo.CurrentCulture, "Scanning… {0:N0} Items, {1}", ItemsFound, CurrentPath),
+        ScanStatus.Scanning => string.Format(CultureInfo.CurrentCulture, "Scanning… {0:N0} Items", ItemsFound),
+        _ => string.Format(CultureInfo.CurrentCulture, "{0:N0} Items", ItemsFound),
+    };
+
+    /// <summary>
+    /// Runs a Scan whose records are queued for <see cref="ApplyPendingRecords"/>. The task ends when the scanner does;
+    /// <see cref="Status"/> leaves Scanning only once its last records have been applied.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This view model already shows a tree or a Scan.</exception>
+    public async Task<ScanOutcome> ScanAsync(IScanner scanner, ScanRoot root)
+    {
+        ArgumentNullException.ThrowIfNull(scanner);
+        ArgumentNullException.ThrowIfNull(root);
+        if (_sink is not null || Tree is not null)
+        {
+            throw new InvalidOperationException("This view model already shows a tree; create a new one for each Scan.");
+        }
+
+        _sink = new ChannelItemSink();
+        _cancellation = new CancellationTokenSource();
+        Status = ScanStatus.Scanning;
+        try
+        {
+            _scannerTask = scanner.ScanAsync(root, _sink, new LatestProgress(this), _cancellation.Token);
+        }
+        catch (Exception ex)
+        {
+            _scannerTask = Task.FromException<ScanOutcome>(ex);
+        }
+
+        return await _scannerTask.ConfigureAwait(false);
+    }
+
+    /// <summary>Asks the running Scan to stop; records it found but not yet applied are dropped. The rows shown so far stay.</summary>
+    public void CancelScan() => _cancellation?.Cancel();
+
+    /// <summary>
+    /// Adds queued scanner records to the tree until <paramref name="budget"/> runs out, then re-sorts the
+    /// expanded rows whose children changed, in place, and shows the latest progress. Call it on the UI thread.
+    /// </summary>
+    /// <returns>True when any records were applied.</returns>
+    public bool ApplyPendingRecords(TimeSpan budget)
+    {
+        if (_sink is null)
+        {
+            return false;
+        }
+
+        // Read before draining: if the scanner had ended, an empty queue afterwards means every record is applied.
+        var scannerEnded = _scannerTask?.IsCompleted == true;
+        if (scannerEnded && Status == ScanStatus.Scanning && _cancellation!.IsCancellationRequested)
+        {
+            // Cancelled while the last records were still queued: stop here and keep the tree as it is.
+            while (_sink.TryTake(out _))
+            {
+            }
+
+            EndScan(ScanStatus.Cancelled);
+            return false;
+        }
+
+        var started = Stopwatch.GetTimestamp();
+        var applied = 0;
+        var drained = false;
+        while (true)
+        {
+            if (!_sink.TryTake(out var record))
+            {
+                drained = true;
+                break;
+            }
+
+            _builder.Add(record);
+            applied++;
+            if (applied % RecordsPerBudgetCheck == 0 && Stopwatch.GetElapsedTime(started) >= budget)
+            {
+                break;
+            }
+        }
+
+        _recordsApplied += applied;
+        if (applied > 0)
+        {
+            UpdateTreeAndRows();
+        }
+
+        ShowLatestProgress();
+        if (scannerEnded && drained && Status == ScanStatus.Scanning)
+        {
+            EndScan(_scannerTask!.IsCompletedSuccessfully && _scannerTask.Result.Completed
+                ? ScanStatus.Completed
+                : ScanStatus.Cancelled);
+        }
+
+        return applied > 0;
+    }
 
     /// <summary>Inserts the row's sorted children directly below it. Does nothing if it has none or is already expanded.</summary>
     public void Expand(RowViewModel row)
@@ -48,11 +226,7 @@ public sealed class TreeViewModel : ObservableObject
         }
 
         var index = IndexOf(row);
-        var end = index + 1;
-        while (end < Rows.Count && Rows[end].Level > row.Level)
-        {
-            end++;
-        }
+        var end = BlockEnd(index);
 
         // One removal per row: fine for now; a range-capable collection can replace this if large collapses get slow.
         for (var i = end - 1; i > index; i--)
@@ -63,9 +237,141 @@ public sealed class TreeViewModel : ObservableObject
         row.IsExpanded = false;
     }
 
+    private void ShowRoot(ItemTree tree)
+    {
+        Tree = tree;
+        var root = new RowViewModel(tree.Root, level: 0);
+        Rows.Add(root);
+        Expand(root);
+
+        // During a Scan the Scan Root may have no children yet; it still opens expanded so they appear as they arrive.
+        root.IsExpanded = true;
+    }
+
+    private void UpdateTreeAndRows()
+    {
+        if (Tree is null)
+        {
+            if (_builder.HasRoot)
+            {
+                ShowRoot(_builder.Build());
+            }
+
+            return;
+        }
+
+        var changed = _builder.SortChangedFolders();
+        if (changed.Count == 0)
+        {
+            return;
+        }
+
+        // Rows only grow here, and each update touches only rows below the one being updated, so one pass sees every row.
+        for (var i = 0; i < Rows.Count; i++)
+        {
+            var row = Rows[i];
+            if (!changed.Contains(row.Item))
+            {
+                continue;
+            }
+
+            row.NotifyItemChanged();
+            if (row.IsExpanded)
+            {
+                UpdateChildRows(i);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Brings an expanded row's visible children into its folder's current order without re-creating any:
+    /// new children get new rows, and a child whose position changed moves together with its visible descendants.
+    /// </summary>
+    private void UpdateChildRows(int parentIndex)
+    {
+        var parent = Rows[parentIndex];
+        var childLevel = parent.Level + 1;
+        var shown = new HashSet<Item>();
+        var end = BlockEnd(parentIndex);
+        for (var i = parentIndex + 1; i < end; i++)
+        {
+            if (Rows[i].Level == childLevel)
+            {
+                shown.Add(Rows[i].Item);
+            }
+        }
+
+        var position = parentIndex + 1;
+        foreach (var child in parent.Item.Children!)
+        {
+            if (!shown.Contains(child))
+            {
+                Rows.Insert(position++, new RowViewModel(child, childLevel));
+                continue;
+            }
+
+            var from = position;
+            while (!ReferenceEquals(Rows[from].Item, child))
+            {
+                from = BlockEnd(from);
+            }
+
+            var blockLength = BlockEnd(from) - from;
+            if (from != position)
+            {
+                for (var k = 0; k < blockLength; k++)
+                {
+                    Rows.Move(from + k, position + k);
+                }
+            }
+
+            position += blockLength;
+        }
+    }
+
+    /// <summary>The index just past the row at <paramref name="index"/> and all of its visible descendants.</summary>
+    private int BlockEnd(int index)
+    {
+        var level = Rows[index].Level;
+        var end = index + 1;
+        while (end < Rows.Count && Rows[end].Level > level)
+        {
+            end++;
+        }
+
+        return end;
+    }
+
+    private void EndScan(ScanStatus status)
+    {
+        ShowLatestProgress();
+        ItemsFound = _recordsApplied;
+        CurrentPath = null;
+        Status = status;
+    }
+
+    private void ShowLatestProgress()
+    {
+        var progress = Volatile.Read(ref _latestProgress);
+        if (progress is null || ReferenceEquals(progress, _shownProgress))
+        {
+            return;
+        }
+
+        _shownProgress = progress;
+        ItemsFound = progress.ItemsFound;
+        CurrentPath = progress.CurrentPath;
+    }
+
     private int IndexOf(RowViewModel row)
     {
         var index = Rows.IndexOf(row);
         return index >= 0 ? index : throw new ArgumentException("The row is not visible in this tree.", nameof(row));
+    }
+
+    /// <summary>Keeps only the newest report, from any thread; the UI thread shows it on its next apply.</summary>
+    private sealed class LatestProgress(TreeViewModel owner) : IProgress<ScanProgress>
+    {
+        public void Report(ScanProgress value) => Volatile.Write(ref owner._latestProgress, value);
     }
 }

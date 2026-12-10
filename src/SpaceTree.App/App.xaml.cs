@@ -18,6 +18,7 @@ public partial class App : Application
             return;
         }
 
+        Windows10DarkTitleBar.Start(this);
         new MainWindow().Show();
     }
 

@@ -18,11 +18,12 @@ internal sealed class HardLinkGroups
     /// set, the old carrier's size is taken out of the totals above it. The new file's own share (its size if it
     /// is the carrier, otherwise 0) is left to the caller. Files that can't be hard links are ignored.
     /// </summary>
-    public void Add(Item file, bool moveTotals)
+    /// <returns>The carrier the file took over from, or null if the carrier didn't change.</returns>
+    public Item? Add(Item file, bool moveTotals)
     {
         if (!file.CanBeHardLinked)
         {
-            return;
+            return null;
         }
 
         var fileId = file.FileId;
@@ -38,11 +39,10 @@ internal sealed class HardLinkGroups
                 }
 
                 SetCarrier(members, file);
+                return carrier;
             }
-            else
-            {
-                file.HardLinkCarrier = carrier;
-            }
+
+            file.HardLinkCarrier = carrier;
         }
         else if (_single.Remove(fileId, out var first))
         {
@@ -56,16 +56,17 @@ internal sealed class HardLinkGroups
                 }
 
                 SetCarrier(members, file);
+                return first;
             }
-            else
-            {
-                file.HardLinkCarrier = first;
-            }
+
+            file.HardLinkCarrier = first;
         }
         else
         {
             _single.Add(fileId, file);
         }
+
+        return null;
     }
 
     /// <summary>

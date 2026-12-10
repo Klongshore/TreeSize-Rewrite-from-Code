@@ -26,6 +26,26 @@
             <Button Content="Change…" Padding="12,4" Margin="12,0,0,0" Click="Change_Click" />
             <TextBlock x:Name="StatusText" Margin="12,0,0,0" VerticalAlignment="Center" />
         </StackPanel>
+        <StatusBar DockPanel.Dock="Bottom">
+            <StatusBarItem>
+                <TextBlock Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis" />
+            </StatusBarItem>
+            <StatusBarItem HorizontalAlignment="Right">
+                <Button Content="Cancel" Padding="12,2" Click="Cancel_Click"
+                        Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}" />
+            </StatusBarItem>
+        </StatusBar>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Banner}" Margin="8,0,8,8" FontWeight="SemiBold">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Banner}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
         <DataGrid x:Name="TreeGrid"
                   ItemsSource="{Binding Rows}"
                   AutoGenerateColumns="False"
@@ -55,7 +75,7 @@
                                 <TextBlock Style="{StaticResource ItemIcon}" Text="&#xE753;" ToolTip="Cloud-only: not stored on this drive"
                                            Visibility="{Binding IsCloudOnly, Converter={StaticResource BoolToVisibility}}" />
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip="{Binding HardLinkToolTip}" />
-                                <TextBlock Text=" (access denied)" VerticalAlignment="Center" Foreground="Gray"
+                                <TextBlock Text=" (access denied)" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Visibility="{Binding IsUnreadable, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                         </DataTemplate>

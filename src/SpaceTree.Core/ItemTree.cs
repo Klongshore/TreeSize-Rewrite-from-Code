@@ -19,7 +19,8 @@ public sealed class ItemTree
     /// groups it with its hard links, adds its share to every total above it and updates lower bounds.
     /// The Item must be a file or a folder with no children yet. Re-sorting is left to the caller.
     /// </summary>
-    internal void OnAttached(Item item)
+    /// <returns>The hard link that stopped being its group's carrier because of the Item, or null.</returns>
+    internal Item? OnAttached(Item item)
     {
         var parent = item.Parent ?? throw new ArgumentException("The Item is not attached to a folder.", nameof(item));
         if (item.Children is { Count: > 0 })
@@ -27,12 +28,14 @@ public sealed class ItemTree
             throw new ArgumentException("Attach a folder before its children, one Item at a time.", nameof(item));
         }
 
-        _hardLinks.Add(item, moveTotals: true);
+        var displacedCarrier = _hardLinks.Add(item, moveTotals: true);
         item.AddToAncestorTotals(item.CountedSizeOnDisk, item.CountedLogicalSize);
         if (item.IsLowerBound)
         {
             parent.RefreshLowerBound();
         }
+
+        return displacedCarrier;
     }
 
     /// <summary>

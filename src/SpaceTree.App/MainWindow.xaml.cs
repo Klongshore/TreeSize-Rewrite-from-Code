@@ -1,7 +1,9 @@
-﻿using System.Diagnostics;
+﻿using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using SpaceTree.Core;
 using SpaceTree.Core.ViewModels;
 using SpaceTree.Scanners;
@@ -10,15 +12,24 @@ namespace SpaceTree.App;
 
 public partial class MainWindow : Window
 {
+    private static readonly TimeSpan ApplyInterval = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The longest each timer tick spends applying records, so the UI thread stays responsive.</summary>
+    private static readonly TimeSpan ApplyBudget = TimeSpan.FromMilliseconds(50);
+
     private readonly bool _isAdministrator = ScannerChoice.IsAdministrator();
     private readonly IVolumeProvider _volumes = new WindowsVolumeProvider();
     private readonly SingleScan _scans = new();
+    private readonly DispatcherTimer _applyTimer;
+    private readonly Stopwatch _scanStopwatch = new();
     private VolumePickerViewModel? _picker;
 
     public MainWindow()
     {
         InitializeComponent();
         Title = AppInfo.Name;
+        _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
+        _applyTimer.Tick += ApplyTimer_Tick;
 
         Loaded += (_, _) =>
         {
@@ -34,10 +45,13 @@ public partial class MainWindow : Window
         };
     }
 
-    protected override void OnClosed(EventArgs e)
+    private TreeViewModel? ViewModel => DataContext as TreeViewModel;
+
+    protected override void OnClosing(CancelEventArgs e)
     {
+        _applyTimer.Stop();
         _scans.Cancel();
-        base.OnClosed(e);
+        base.OnClosing(e);
     }
 
     /// <summary>Shows the Volume picker, listing the drives afresh.</summary>
@@ -76,22 +90,28 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Cancels any running Scan and replaces the tree with a Scan of <paramref name="root"/>.</summary>
+    /// <summary>
+    /// Cancels any running Scan and replaces the tree with a live-filling Scan of <paramref name="root"/>,
+    /// whose records the apply timer adds to the tree as they arrive.
+    /// </summary>
     private async void StartScan(ScanRoot root)
     {
         var ct = _scans.Start();
         Picker.Visibility = Visibility.Collapsed;
         TreePanel.Visibility = Visibility.Visible;
         ScanRootText.Text = root.Path;
-        DataContext = null;
-        StatusText.Text = "Scanning…";
+        StatusText.Text = "";
+        var viewModel = new TreeViewModel();
+        DataContext = viewModel;
+
+        // Replacing or abandoning this Scan (a new Scan, Change…, closing) cancels it like the Cancel button.
+        ct.Register(viewModel.CancelScan);
+        _scanStopwatch.Restart();
+        _applyTimer.Start();
         try
         {
-            var tree = await ScanAsync(root, ct);
-            if (!ct.IsCancellationRequested)
-            {
-                DataContext = tree;
-            }
+            // Fast Scan when running as administrator on local NTFS, otherwise Walk Scan (#29 moves this choice into Core).
+            await viewModel.ScanAsync(ScannerChoice.For(root.Volume, _isAdministrator), root);
         }
         catch (Exception ex)
         {
@@ -103,48 +123,43 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Scans the Scan Root (Fast Scan or Walk Scan, see ScannerChoice) and builds its tree in the background; the view model is created on the UI thread.</summary>
-    /// <returns>The tree, or null when the Scan was cancelled.</returns>
-    private async Task<TreeViewModel?> ScanAsync(ScanRoot root, CancellationToken ct)
+    /// <summary>Applies queued records while scanning, and keeps going after the Scan ends until the last are applied.</summary>
+    private void ApplyTimer_Tick(object? sender, EventArgs e)
     {
-        var sink = new ConcurrentQueueItemSink();
-        var stopwatch = Stopwatch.StartNew();
-        // Fast Scan when running as administrator on NTFS, otherwise Walk Scan (#29 moves this choice into Core).
-        var scanner = ScannerChoice.For(root.Volume, _isAdministrator);
-        var outcome = await scanner.ScanAsync(root, sink, progress: null, ct);
-        if (!outcome.Completed || ct.IsCancellationRequested)
+        if (ViewModel is not { } viewModel)
         {
-            return null;
+            _applyTimer.Stop();
+            return;
         }
 
-        var (tree, count) = await Task.Run(() =>
+        try
         {
-            // The tree is single-threaded: only this task touches it until it is handed to the UI thread.
-            var builder = new ItemTreeBuilder();
-            var added = 0;
-            while (!ct.IsCancellationRequested && sink.Records.TryDequeue(out var record))
+            viewModel.ApplyPendingRecords(ApplyBudget);
+        }
+        catch (Exception ex)
+        {
+            // A scanner bug (say, a repeated Item Id) must not take the window down; the partial tree stays.
+            _applyTimer.Stop();
+            viewModel.CancelScan();
+            StatusText.Text = "Scan failed: " + ex.Message;
+            return;
+        }
+
+        if (!viewModel.IsScanning)
+        {
+            _applyTimer.Stop();
+            if (viewModel.Status == ScanStatus.Completed)
             {
-                builder.Add(record);
-                added++;
+                StatusText.Text = string.Format(CultureInfo.CurrentCulture, "Scanned in {0:F1} s", _scanStopwatch.Elapsed.TotalSeconds);
             }
-
-            return (builder.Build(), added);
-        });
-
-        if (ct.IsCancellationRequested)
-        {
-            return null;
         }
-
-        stopwatch.Stop();
-        StatusText.Text = string.Format(
-            CultureInfo.CurrentCulture, "{0:N0} Items, scanned in {1:F1} s", count, stopwatch.Elapsed.TotalSeconds);
-        return new TreeViewModel(tree);
     }
+
+    private void Cancel_Click(object sender, RoutedEventArgs e) => ViewModel?.CancelScan();
 
     private void ExpandToggle_Click(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not TreeViewModel tree || sender is not FrameworkElement { DataContext: RowViewModel row })
+        if (ViewModel is not { } tree || sender is not FrameworkElement { DataContext: RowViewModel row })
         {
             return;
         }
