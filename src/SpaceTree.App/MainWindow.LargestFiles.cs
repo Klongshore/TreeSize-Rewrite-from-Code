@@ -48,6 +48,8 @@ public partial class MainWindow
         {
             largest.IsActive = _pane.IsVisible && _pane.SelectedTab == PaneTab.LargestFiles;
         }
+
+        SyncFileTypesActive();
     }
 
     /// <summary>A new tree is shown: the tab lists its files, with the menu acting on its own selection.</summary>

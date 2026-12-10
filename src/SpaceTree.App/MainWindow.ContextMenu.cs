@@ -78,6 +78,7 @@ public partial class MainWindow : IClipboard
         var recycle = new RecycleWorkflow(view, shell, prompts, permanentDelete);
         var menu = new ContextMenuViewModel(view, this, recycle, RefreshVolumeFor(root), permanentDelete);
         UseLargestFiles(view, recycle, permanentDelete, root);
+        UseFileTypes(view);
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
         DataContext = view;
@@ -350,6 +351,11 @@ public partial class MainWindow : IClipboard
     /// <summary>The user typed in the Filter box: apply it once typing pauses.</summary>
     private void FilterBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        if (_settingFilterFromTab)
+        {
+            return;
+        }
+
         _filterTimer.Stop();
         _filterTimer.Start();
     }
