@@ -135,4 +135,80 @@ public sealed class IndexStoreTests
     {
         Assert.IsFalse(CreateStore().TryLoad(Key, out _, out _));
     }
+
+    private void SaveSample(IndexStore store) => store.Save(Build(Sample), Header(new JournalPosition(1, 2)));
+
+    private void CorruptAndAssertDeleted(Action<string> corrupt)
+    {
+        var store = CreateStore();
+        SaveSample(store);
+        corrupt(IndexPath(Key));
+
+        var loaded = store.TryLoad(Key, out _, out _);
+
+        Assert.IsFalse(loaded);
+        Assert.IsFalse(File.Exists(IndexPath(Key)));
+    }
+
+    [TestMethod]
+    public void given_index_with_bad_magic_when_loaded_then_file_is_deleted_and_returns_false()
+    {
+        CorruptAndAssertDeleted(path =>
+        {
+            var bytes = File.ReadAllBytes(path);
+            bytes[0] = (byte)'X';
+            File.WriteAllBytes(path, bytes);
+        });
+    }
+
+    [TestMethod]
+    public void given_index_with_unknown_version_when_loaded_then_file_is_deleted_and_returns_false()
+    {
+        CorruptAndAssertDeleted(path =>
+        {
+            var bytes = File.ReadAllBytes(path);
+            BitConverter.TryWriteBytes(bytes.AsSpan(4, 4), 2);
+            File.WriteAllBytes(path, bytes);
+        });
+    }
+
+    [TestMethod]
+    public void given_index_truncated_to_half_when_loaded_then_file_is_deleted_and_returns_false()
+    {
+        CorruptAndAssertDeleted(path =>
+        {
+            var bytes = File.ReadAllBytes(path);
+            File.WriteAllBytes(path, bytes[..(bytes.Length / 2)]);
+        });
+    }
+
+    [TestMethod]
+    public void given_empty_index_file_when_loaded_then_file_is_deleted_and_returns_false()
+    {
+        CorruptAndAssertDeleted(path => File.WriteAllBytes(path, []));
+    }
+
+    [TestMethod]
+    public void given_index_of_random_bytes_when_loaded_then_returns_false_without_throwing()
+    {
+        CorruptAndAssertDeleted(path =>
+        {
+            var bytes = File.ReadAllBytes(path);
+            new Random(42).NextBytes(bytes.AsSpan(8));
+            File.WriteAllBytes(path, bytes);
+        });
+    }
+
+    [TestMethod]
+    public void given_index_saved_twice_when_loaded_then_second_save_wins_and_no_temp_file_remains()
+    {
+        var store = CreateStore();
+        SaveSample(store);
+        var smaller = Build([new(1, 0, @"D:\", 0, 0, Start.UtcDateTime, ItemFlags.Folder, 0)]);
+        store.Save(smaller, Header(null) with { ScanRootPath = @"D:\" });
+
+        Assert.IsTrue(store.TryLoad(Key, out var tree, out _));
+        Assert.AreEqual(@"D:\", tree.Root.Name);
+        Assert.IsFalse(File.Exists(IndexPath(Key) + ".tmp"));
+    }
 }
