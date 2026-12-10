@@ -72,7 +72,10 @@ public partial class MainWindow : IClipboard
         // A new view starts without a Filter.
         _filterTimer.Stop();
         FilterBox.Text = "";
-        var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, new ShellOperations(), new UserPrompts(this)), RefreshVolumeFor(root));
+        var shell = new ShellOperations();
+        var prompts = new UserPrompts(this);
+        var permanentDelete = new PermanentDeleteWorkflow(view, shell, prompts);
+        var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, shell, prompts, permanentDelete), RefreshVolumeFor(root), permanentDelete);
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
         DataContext = view;
@@ -300,13 +303,22 @@ public partial class MainWindow : IClipboard
         }
     }
 
-    /// <summary>The Delete key Recycles the selection, through the same confirmation as the menu item.</summary>
+    /// <summary>The Delete key Recycles the selection, and Shift+Delete deletes it permanently, each through the same confirmation as its menu item.</summary>
     private void TreeGrid_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Escape && FilterBox.Text.Length > 0)
         {
             e.Handled = true;
             ClearFilterBox();
+            return;
+        }
+
+        if (e.Key == System.Windows.Input.Key.Delete && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift
+            && MenuViewModel is { } permanent && permanent.PermanentDeleteCommand.CanExecute(null))
+        {
+            e.Handled = true;
+            permanent.Target = null;
+            permanent.PermanentDeleteCommand.Execute(null);
             return;
         }
 
