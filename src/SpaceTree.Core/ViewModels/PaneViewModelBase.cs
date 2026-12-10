@@ -33,7 +33,7 @@ public abstract class PaneViewModelBase : ObservableObject, IDisposable
         get => _isActive;
         set
         {
-            if (value == _isActive)
+            if (value == _isActive || _disposed)
             {
                 return;
             }

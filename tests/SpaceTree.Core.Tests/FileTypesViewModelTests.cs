@@ -167,15 +167,15 @@ public sealed class FileTypesViewModelTests
         var vm = Create(tree);
         vm.IsActive = true;
         vm.IsActive = false;
-        var before = vm.Rows;
+        var before = vm.Rows.Select(r => r.Files).ToArray();
 
         tree.RemoveItems([tree.Tree!.Root.Children![0].Children![0]]);
 
         Assert.IsTrue(vm.IsDirty);
-        Assert.AreSame(before, vm.Rows);
+        CollectionAssert.AreEqual(before, vm.Rows.Select(r => r.Files).ToArray());
         vm.IsActive = true;
         Assert.IsFalse(vm.IsDirty);
-        Assert.AreNotSame(before, vm.Rows);
+        CollectionAssert.AreNotEqual(before, vm.Rows.Select(r => r.Files).ToArray());
     }
 
     [TestMethod]
@@ -185,7 +185,7 @@ public sealed class FileTypesViewModelTests
         var vm = Create(tree);
         vm.IsActive = true;
         var changes = 0;
-        vm.PropertyChanged += (_, e) => changes += e.PropertyName == nameof(FileTypesViewModel.Rows) ? 1 : 0;
+        vm.Rows.CollectionChanged += (_, e) => changes += e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset ? 1 : 0;
 
         var files = tree.Tree!.Root.Children![0].Children!.ToList();
         tree.RemoveItems([files[0]]);
@@ -196,3 +196,4 @@ public sealed class FileTypesViewModelTests
         Assert.AreEqual(2, changes);
     }
 }
+

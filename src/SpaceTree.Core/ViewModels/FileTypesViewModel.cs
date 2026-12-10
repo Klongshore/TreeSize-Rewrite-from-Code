@@ -41,7 +41,6 @@ public sealed class FileTypeRow
 public sealed class FileTypesViewModel : PaneViewModelBase
 {
     private string? _lowerBoundNote;
-    private ObservableCollection<FileTypeRow> _rows = [];
 
     public FileTypesViewModel(TreeViewModel tree, TimeProvider time)
         : base(tree, time)
@@ -55,12 +54,11 @@ public sealed class FileTypesViewModel : PaneViewModelBase
     /// <summary>Filters the tree to the row's File Type. Disabled for "(no extension)".</summary>
     public RelayCommand<FileTypeRow> ApplyFilterCommand { get; }
 
-    /// <summary>Largest first, ties by key. A new collection after every recompute.</summary>
-    public ObservableCollection<FileTypeRow> Rows
-    {
-        get => _rows;
-        private set => SetProperty(ref _rows, value);
-    }
+    /// <summary>
+    /// Largest first, ties by key. The same collection after every recompute, refilled in place, so the grid keeps the
+    /// column sort the user chose.
+    /// </summary>
+    public ObservableCollection<FileTypeRow> Rows { get; } = [];
 
     /// <summary>Non-null when the Scan Root is a lower bound because some folders couldn't be read.</summary>
     public string? LowerBoundNote
@@ -74,7 +72,7 @@ public sealed class FileTypesViewModel : PaneViewModelBase
     {
         IsDirty = false;
         var root = Tree.Tree?.Root;
-        var rows = new ObservableCollection<FileTypeRow>();
+        var rows = new List<FileTypeRow>();
         if (root is not null)
         {
             var totals = new Dictionary<string, (long Files, long Size)>(StringComparer.OrdinalIgnoreCase);
@@ -117,7 +115,12 @@ public sealed class FileTypesViewModel : PaneViewModelBase
             }
         }
 
-        Rows = rows;
+        Rows.Clear();
+        foreach (var row in rows)
+        {
+            Rows.Add(row);
+        }
+
         LowerBoundNote = root is { IsLowerBound: true }
             ? "Some folders couldn't be read, so these totals may be too small."
             : null;
