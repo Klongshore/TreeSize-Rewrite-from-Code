@@ -40,7 +40,7 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
     }
 
-    /// <summary>%LOCALAPPDATA%\SpaceTree\Indexes: one Index file per Volume.</summary>
+    /// <summary>%LOCALAPPDATA%\{AppInfo.Name}\Indexes: one Index file per Volume.</summary>
     private static string IndexFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "Indexes");
 
