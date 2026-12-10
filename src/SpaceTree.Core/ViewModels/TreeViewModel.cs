@@ -327,6 +327,40 @@ public sealed class TreeViewModel : ObservableObject
         _staleUpdateFailed = false;
     }
 
+    /// <summary>False while a live Scan fills this view model: only a view of a finished tree (an Index, say) can show another tree.</summary>
+    public bool CanReplaceTree => _sink is null;
+
+    /// <summary>
+    /// Catch-up: brings the tree up to date in place from the current state of the files the change journal reported (see
+    /// <see cref="CatchUpReconciler.Apply"/>) and ends the Stale state. When anything changed, the rows are shown afresh with the
+    /// same folders expanded and the same rows selected, found again by path.
+    /// </summary>
+    /// <returns>What the reconciler found; the tree stays Stale when it asks for a full Scan.</returns>
+    /// <exception cref="InvalidOperationException">There is no tree yet, or a live Scan is running.</exception>
+    public CatchUpResult ApplyCatchUp(IReadOnlyList<FileState> states, IReadOnlySet<ulong>? createdFileIds)
+    {
+        ArgumentNullException.ThrowIfNull(states);
+        if (Tree is not { } tree || IsScanning)
+        {
+            throw new InvalidOperationException("A Catch-up needs a finished tree.");
+        }
+
+        var view = SaveView();
+        var result = CatchUpReconciler.Apply(tree, states, createdFileIds);
+        if (result.TreeChanged)
+        {
+            RestoreView(view);
+        }
+
+        if (!result.NeedsFullScan)
+        {
+            StaleSince = null;
+            _staleUpdateFailed = false;
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Refresh: Walk Scans the folder at <paramref name="path"/> (a file's parent folder for a file) with
     /// <see cref="RefreshScanFor"/> and puts the result in the tree in place of what was below it, updating the totals

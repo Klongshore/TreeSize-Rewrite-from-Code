@@ -169,9 +169,37 @@ public sealed class IndexStore
         return true;
     }
 
-    /// <summary>Reads a whole Index; null when its header or Items don't add up.</summary>
+    /// <summary>
+    /// Reads just the header of the Index for <paramref name="indexKey"/>, without loading its Items or marking it as used.
+    /// Never throws and never deletes.
+    /// </summary>
+    /// <returns>False when there is no readable Index for the key.</returns>
+    public bool TryReadHeader(string indexKey, [NotNullWhen(true)] out IndexHeader? header)
+    {
+        header = null;
+        try
+        {
+            var path = PathFor(indexKey);
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 4096);
+            using var reader = new BinaryReader(stream, Encoding.UTF8);
+            header = ReadHeader(reader, indexKey);
+        }
+        catch (Exception)
+        {
+            header = null;
+        }
+
+        return header is not null;
+    }
+
+    /// <summary>Reads an Index's header; null when it isn't one (bad magic, unknown version, another IndexKey, no Items).</summary>
     /// <exception cref="EndOfStreamException">The file is truncated.</exception>
-    private static (ItemTree Tree, IndexHeader Header)? Read(BinaryReader reader, string expectedIndexKey)
+    private static IndexHeader? ReadHeader(BinaryReader reader, string expectedIndexKey)
     {
         Span<byte> magic = stackalloc byte[4];
         reader.BaseStream.ReadExactly(magic);
@@ -191,10 +219,19 @@ public sealed class IndexStore
         var scannedAtUtc = new DateTime(reader.ReadInt64(), DateTimeKind.Utc);
         JournalPosition? journal = reader.ReadBoolean() ? new JournalPosition(reader.ReadUInt64(), reader.ReadInt64()) : null;
         var itemCount = reader.ReadInt64();
-        if (itemCount < 1)
+        return itemCount < 1 ? null : new IndexHeader(indexKey, scanRootPath, scanKind, scannedAtUtc, journal, itemCount);
+    }
+
+    /// <summary>Reads a whole Index; null when its header or Items don't add up.</summary>
+    /// <exception cref="EndOfStreamException">The file is truncated.</exception>
+    private static (ItemTree Tree, IndexHeader Header)? Read(BinaryReader reader, string expectedIndexKey)
+    {
+        if (ReadHeader(reader, expectedIndexKey) is not { } header)
         {
             return null;
         }
+
+        var (indexKey, scanRootPath, scanKind, scannedAtUtc, journal, itemCount) = header;
 
         var builder = new ItemTreeBuilder();
         for (long i = 0; i < itemCount; i++)

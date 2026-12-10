@@ -118,7 +118,7 @@ public sealed class LaunchCoordinator
     }
 
     /// <param name="ct">Once cancelled, the tree is no longer wanted (a newer Scan replaced it): nothing is saved.</param>
-    private bool TrySave(ItemTree tree, ScanRoot root, ScanOutcome outcome, CancellationToken ct)
+    internal bool TrySave(ItemTree tree, ScanRoot root, ScanOutcome outcome, CancellationToken ct)
     {
         try
         {

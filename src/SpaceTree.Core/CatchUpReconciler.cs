@@ -6,7 +6,8 @@ namespace SpaceTree.Core;
 /// deleted, or a folder arrived in the tree that wasn't created since the last Scan (it moved in from outside the Scan Root),
 /// so what is inside it isn't known.
 /// </param>
-public sealed record CatchUpResult(bool NeedsFullScan);
+/// <param name="TreeChanged">Anything in the tree was added, removed or changed.</param>
+public sealed record CatchUpResult(bool NeedsFullScan, bool TreeChanged);
 
 /// <summary>
 /// Catch-up in Core: brings an <see cref="ItemTree"/> up to date with the current <see cref="FileState"/> of every file the
@@ -45,7 +46,7 @@ public static class CatchUpReconciler
         }
 
         ItemTree.SortChanged(run.Changed);
-        return new CatchUpResult(run.NeedsFullScan);
+        return new CatchUpResult(run.NeedsFullScan, run.Changed.Count > 0);
     }
 
     private sealed class Run(ItemTree tree, IReadOnlySet<ulong>? createdFileIds)
@@ -199,7 +200,11 @@ public static class CatchUpReconciler
         private void ApplyToScanRoot(Item root, FileState state)
         {
             // Its own name and place are the Scan Root's path, which Catch-up doesn't follow; only its date and flags change.
-            tree.UpdateFolder(root, new ItemRecord(root.Id, 0, root.Name, 0, 0, state.LastModifiedUtc, state.Flags | ItemFlags.Folder, root.FileId), Changed);
+            var flags = state.Flags | ItemFlags.Folder;
+            if (root.Flags != flags || root.OwnLastModifiedUtc != state.LastModifiedUtc)
+            {
+                tree.UpdateFolder(root, new ItemRecord(root.Id, 0, root.Name, 0, 0, state.LastModifiedUtc, flags, root.FileId), Changed);
+            }
         }
 
         private void Update(Item item, ItemRecord own)

@@ -125,6 +125,48 @@ internal sealed class MftRecordBuilder
 
     public MftRecordBuilder AddAttributeList() => AddResident(0x20, new byte[0x20]);
 
+    /// <summary>A resident <c>$ATTRIBUTE_LIST</c> with one 0x20-byte entry per segment reference.</summary>
+    public MftRecordBuilder AddAttributeList(params ulong[] segmentReferences)
+    {
+        var value = new byte[0x20 * segmentReferences.Length];
+        for (var i = 0; i < segmentReferences.Length; i++)
+        {
+            var entry = value.AsSpan(i * 0x20);
+            BinaryPrimitives.WriteUInt32LittleEndian(entry, 0x30);                  // type (not used by the parser)
+            BinaryPrimitives.WriteUInt16LittleEndian(entry[4..], 0x20);             // entry length
+            BinaryPrimitives.WriteUInt64LittleEndian(entry[0x10..], segmentReferences[i]);
+        }
+
+        return AddResident(0x20, value);
+    }
+
+    /// <summary>A non-resident <c>$ATTRIBUTE_LIST</c>: its entries live in clusters the parser doesn't read.</summary>
+    public MftRecordBuilder AddNonResidentAttributeList() =>
+        AddNonResident(0x20);
+
+    private MftRecordBuilder AddNonResident(uint type)
+    {
+        var attribute = new byte[0x48];
+        WriteAttributeHeader(attribute, type, nonResident: true, [], nameOffset: 0x40, flags: 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(attribute.AsSpan(0x20), 0x40);
+        _attributes.Add(attribute);
+        return this;
+    }
+
+    /// <summary>Builds the record as <c>FSCTL_GET_NTFS_FILE_RECORD</c> may return it: the fixups already applied.</summary>
+    public byte[] BuildWithFixupsApplied()
+    {
+        var record = Build();
+        var offset = BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(0x04));
+        var sectors = _recordSize / _updateSequenceStride;
+        for (var sector = 0; sector < sectors; sector++)
+        {
+            record.AsSpan(offset + 2 + (2 * sector), 2).CopyTo(record.AsSpan(((sector + 1) * _updateSequenceStride) - 2));
+        }
+
+        return record;
+    }
+
     /// <summary>Builds the record as it sits on disk: sector ends hold the update sequence number.</summary>
     public byte[] Build()
     {
