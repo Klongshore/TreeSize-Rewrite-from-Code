@@ -73,7 +73,7 @@ public sealed class WindowsVolumeProvider : IVolumeProvider
         // IndexKey: "{FileSystem}-{32-bit serial:X}" from GetVolumeInformationW, on every file system including NTFS.
         // The 64-bit NTFS serial (FSCTL_GET_NTFS_VOLUME_DATA) is read through a handle to the raw Volume, which a
         // standard user can't open for reading, so preferring it when available would give the same Volume two keys
-        // depending on whether SpaceTree runs as administrator. The 32-bit serial is the low half of the 64-bit one
+        // depending on whether the app runs as administrator. The 32-bit serial is the low half of the 64-bit one
         // and readable by everyone, so it is used always.
         // The Index (#26) is stored under this key: changing the format orphans every saved Index.
         return new VolumeInfo(
