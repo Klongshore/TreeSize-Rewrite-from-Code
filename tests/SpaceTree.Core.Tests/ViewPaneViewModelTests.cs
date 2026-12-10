@@ -66,6 +66,18 @@ public sealed class ViewPaneViewModelTests
     }
 
     [TestMethod]
+    public void given_largest_files_count_when_changed_then_it_is_saved_with_the_other_settings()
+    {
+        var pane = Create(new AppSettings { LiveUpdates = true });
+
+        pane.LargestFilesCount = 500;
+
+        var saved = _saved.Single();
+        Assert.AreEqual(500, saved.LargestFilesCount);
+        Assert.IsTrue(saved.LiveUpdates);
+    }
+
+    [TestMethod]
     public void given_the_same_value_when_set_then_nothing_is_saved()
     {
         var pane = Create();

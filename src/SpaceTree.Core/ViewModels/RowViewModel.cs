@@ -75,8 +75,11 @@ public sealed class RowViewModel : ObservableObject
     public DateTime LastModified => Item.LastModifiedUtc.ToLocalTime();
 
     /// <summary>Local date and time in the current culture's short format; blank when the scanner couldn't read a date.</summary>
-    public string LastModifiedText =>
-        Item.LastModifiedUtc == DateTime.MinValue ? "" : LastModified.ToString("g", CultureInfo.CurrentCulture);
+    public string LastModifiedText => FormatLastModified(Item);
+
+    /// <summary>Local date and time in the current culture's short format; blank when the scanner couldn't read a date.</summary>
+    internal static string FormatLastModified(Item item) =>
+        item.LastModifiedUtc == DateTime.MinValue ? "" : item.LastModifiedUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
 
     /// <summary>A folder that couldn't be read: its size is unknown.</summary>
     public bool IsUnreadable => Item.Flags.HasFlag(ItemFlags.Unreadable);

@@ -252,9 +252,8 @@
         <GridSplitter x:Name="PaneSplitter" Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
                       ResizeBehavior="PreviousAndNext" Visibility="Collapsed"
                       DragCompleted="PaneSplitter_DragCompleted" />
-        <!-- Empty until a ticket adds tabs; its DataContext is the ViewPaneViewModel, set in the constructor. -->
-        <TabControl x:Name="ViewPane" Grid.Column="2" Visibility="Collapsed"
-                    ItemsSource="{Binding AvailableTabs}" SelectedItem="{Binding SelectedTab, Mode=TwoWay}" />
+        <!-- Its tabs are added in code (InitializeLargestFilesTab and its siblings), each registered with the ViewPaneViewModel. -->
+        <TabControl x:Name="ViewPane" Grid.Column="2" Visibility="Collapsed" />
         </Grid>
     </DockPanel>
     </Grid>
