@@ -136,7 +136,7 @@ public partial class MainWindow
             DeletePartial(path);
             StatusText.Text = "Export cancelled.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             DeletePartial(path);
             prompts.ShowSummary($"Couldn't export to {path}.\n\n{ex.Message}");
