@@ -39,6 +39,7 @@ public partial class MainWindow : IClipboard
         if (_selectionView is not null)
         {
             _selectionView.SelectedRows.CollectionChanged -= SelectedRows_CollectionChanged;
+            _selectionView.PropertyChanged -= View_PropertyChanged;
             _selectionView.CancelRefreshes();
         }
 
@@ -65,11 +66,28 @@ public partial class MainWindow : IClipboard
             }
         };
         view.SelectedRows.CollectionChanged += SelectedRows_CollectionChanged;
+        view.PropertyChanged += View_PropertyChanged;
         _selectionView = view;
         var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, new ShellOperations(), new UserPrompts(this)), RefreshVolumeFor(root));
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
         DataContext = view;
+    }
+
+    /// <summary>Show in tree: <see cref="TreeViewModel.ScrollToPath"/> was set, so the row with that path is brought into view.</summary>
+    private void View_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(TreeViewModel.ScrollToPath) || sender is not TreeViewModel { ScrollToPath: { } path } view)
+        {
+            return;
+        }
+
+        var row = view.Rows.FirstOrDefault(r => r.Item.FullPath == path);
+        if (row is not null)
+        {
+            TreeGrid.UpdateLayout();
+            TreeGrid.ScrollIntoView(row);
+        }
     }
 
     /// <summary>Copies the grid's selection (Ctrl/Shift-click) to the view model.</summary>
@@ -184,7 +202,7 @@ public partial class MainWindow : IClipboard
 
         // The real Windows menu when the selection shares a parent folder; the WPF menu otherwise, or if it can't be built.
         var paths = menuViewModel.TargetItems().Select(i => i.FullPath).ToList();
-        if (ShellMenuPolicy.SharedParent(paths) is not null && PresentationSource.FromVisual(this) is HwndSource window)
+        if (ShellMenuPolicy.SharedParent(paths) is not null && PresentationSource.FromVisual(this) is HwndSource)
         {
             var (x, y) = fromKeyboard
                 ? ScreenPointBelow(placementTarget)
@@ -192,7 +210,7 @@ public partial class MainWindow : IClipboard
             var extended = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
             e.Handled = true;
             // After this event: the Windows menu runs its own message loop, and its commands may open dialogs.
-            Dispatcher.BeginInvoke(() => ShowShellMenu(window, menuViewModel, paths, x, y, extended));
+            Dispatcher.BeginInvoke(() => ShowShellMenu(menuViewModel, x, y, extended));
             return;
         }
 
@@ -216,30 +234,12 @@ public partial class MainWindow : IClipboard
 
     /// <summary>
     /// Shows the real Windows menu with the app's own items on top and runs the choice. If the Windows menu can't be
-    /// built, the WPF menu from <see cref="ContextMenuViewModel"/> opens instead.
+    /// built, the grid's WPF menu opens instead.
     /// </summary>
-    private void ShowShellMenu(HwndSource window, ContextMenuViewModel menuViewModel, IReadOnlyList<string> paths, int x, int y, bool extended)
+    private void ShowShellMenu(ContextMenuViewModel menuViewModel, int x, int y, bool extended)
     {
         menuViewModel.Target ??= ViewModel?.SelectedRow;
-        var outcome = ShellContextMenu.Show(window, paths, x, y, extended, menuViewModel.RecycleCommand.CanExecute(null));
-        switch (outcome)
-        {
-            case ShellMenuOutcome.Unavailable:
-                TreeGrid.ContextMenu.IsOpen = true;
-                break;
-            case ShellMenuOutcome.Refresh:
-                menuViewModel.RefreshCommand.Execute(null);
-                break;
-            case ShellMenuOutcome.CopyPath:
-                menuViewModel.CopyPathCommand.Execute(null);
-                break;
-            case ShellMenuOutcome.Recycle:
-                menuViewModel.RecycleCommand.Execute(null);
-                break;
-            case ShellMenuOutcome.ShellCommandRan:
-                RefreshAfterShellCommand(paths);
-                break;
-        }
+        new ItemContextMenu(RefreshAfterShellCommand, TreeGrid.ContextMenu).Show(TreeGrid, menuViewModel, new Point(x, y), extended);
     }
 
     /// <summary>After a Windows menu command (Rename, a move by an extension, …) the parent folders are Refreshed.</summary>
