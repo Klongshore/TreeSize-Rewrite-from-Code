@@ -35,6 +35,21 @@
                         Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}" />
             </StatusBarItem>
         </StatusBar>
+        <Border x:Name="ElevationBanner" DockPanel.Dock="Top" Visibility="Collapsed" Margin="8,0,8,8" Padding="12,6"
+                CornerRadius="4" BorderThickness="1"
+                Background="{DynamicResource SystemFillColorAttentionBackgroundBrush}"
+                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" Padding="12,4" Click="RestartAsAdministrator_Click">
+                    <StackPanel Orientation="Horizontal">
+                        <!-- Shield glyph (Segoe Fluent Icons / Segoe MDL2 Assets): this button raises a UAC prompt. -->
+                        <TextBlock Style="{StaticResource ItemIcon}" Text="&#xEA18;" />
+                        <TextBlock Text="Restart as administrator for fast scan" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="Scanning without administrator rights is slower." VerticalAlignment="Center" TextWrapping="Wrap" />
+            </DockPanel>
+        </Border>
         <TextBlock DockPanel.Dock="Top" Text="{Binding Banner}" Margin="8,0,8,8" FontWeight="SemiBold">
             <TextBlock.Style>
                 <Style TargetType="TextBlock">
