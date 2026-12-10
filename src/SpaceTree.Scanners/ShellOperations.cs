@@ -2,13 +2,13 @@ using System.IO;
 using System.Runtime.InteropServices;
 using SpaceTree.Core;
 
-namespace SpaceTree.App;
+namespace SpaceTree.Scanners;
 
 /// <summary>
 /// Recycles with the Windows <c>IFileOperation</c>. An Item that can't go to the Recycle Bin (too big, or a drive with
 /// none) is refused in <c>PreDeleteItem</c>, so nothing is ever deleted permanently. Must run on the UI (STA) thread.
 /// </summary>
-internal sealed class ShellOperations : IShellOperations
+public sealed class ShellOperations : IShellOperations
 {
     private const uint FOF_SILENT = 0x0004;
     private const uint FOF_NOCONFIRMATION = 0x0010;
