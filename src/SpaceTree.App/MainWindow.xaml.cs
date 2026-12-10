@@ -92,7 +92,7 @@ public partial class MainWindow : Window
         ShowTree(root);
         ElevationBanner.Visibility = _coordinator.ShowElevationBanner(root.Volume) ? Visibility.Visible : Visibility.Collapsed;
         _liveScanRoot = null;
-        DataContext = view;
+        UseView(view, root);
         await launch.UpdateAsync(view, root, ct);
         if (!ct.IsCancellationRequested && view.ScrollToPath is { } path)
         {
@@ -210,7 +210,7 @@ public partial class MainWindow : Window
         ShowTree(root);
         _liveScanRoot = root;
         var viewModel = new TreeViewModel();
-        DataContext = viewModel;
+        UseView(viewModel, root);
 
         // Replacing or abandoning this Scan (a new Scan, Change…, closing) cancels it like the Cancel button.
         ct.Register(viewModel.CancelScan);

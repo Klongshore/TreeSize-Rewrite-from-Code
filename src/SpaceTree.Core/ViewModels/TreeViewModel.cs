@@ -138,7 +138,7 @@ public sealed class TreeViewModel : ObservableObject
     public RowViewModel? FirstVisibleRow { get; set; }
 
     /// <summary>
-    /// After <see cref="ReplaceTree"/>: the full path of the row to scroll to the top, the one that was first visible
+    /// After <see cref="ReplaceTree"/> or <see cref="RefreshFolderAsync"/>: the full path of the row to scroll to the top, the one that was first visible
     /// (or its nearest ancestor still there); null when there is nothing to scroll to.
     /// </summary>
     public string? ScrollToPath { get; private set; }
@@ -342,6 +342,8 @@ public sealed class TreeViewModel : ObservableObject
             return false;
         }
 
+        // Only a Refresh that changes the rows has a scroll position to restore.
+        ScrollToPath = null;
         SetRefreshing(folder, true);
         try
         {

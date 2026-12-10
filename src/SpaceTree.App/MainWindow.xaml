@@ -70,6 +70,10 @@
         <DataGrid x:Name="TreeGrid"
                   ItemsSource="{Binding Rows}"
                   SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                  SelectionMode="Extended"
+                  SelectionChanged="TreeGrid_SelectionChanged"
+                  PreviewMouseRightButtonDown="TreeGrid_PreviewMouseRightButtonDown"
+                  ContextMenuOpening="TreeGrid_ContextMenuOpening"
                   ScrollViewer.ScrollChanged="TreeGrid_ScrollChanged"
                   AutoGenerateColumns="False"
                   EnableRowVirtualization="True"
@@ -79,6 +83,15 @@
                   IsReadOnly="True"
                   HeadersVisibility="Column"
                   GridLinesVisibility="None">
+            <!-- The app's own items; its DataContext is a ContextMenuViewModel, set in UseView. -->
+            <DataGrid.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="_Refresh" Command="{Binding RefreshCommand}" />
+                    <MenuItem Header="Copy _path" Command="{Binding CopyPathCommand}" />
+                    <Separator />
+                    <MenuItem Header="Re_cycle…" Command="{Binding RecycleCommand}" />
+                </ContextMenu>
+            </DataGrid.ContextMenu>
             <!-- Each SortMemberPath names a SortColumn; TreeGrid_Sorting hands it to TreeViewModel.SortBy. -->
             <DataGrid.Columns>
                 <DataGridTemplateColumn Header="Name" Width="*" MinWidth="200" SortMemberPath="Name">
@@ -102,6 +115,33 @@
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip="{Binding HardLinkToolTip}" />
                                 <TextBlock Text=" (access denied)" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Visibility="{Binding IsUnreadable, Converter={StaticResource BoolToVisibility}}" />
+                                <!-- Sync glyph, spinning while a Refresh of this folder runs. -->
+                                <TextBlock Text="&#xE895;" ToolTip="Refreshing…" Margin="6,0,0,0" RenderTransformOrigin="0.5,0.5">
+                                    <TextBlock.RenderTransform>
+                                        <RotateTransform />
+                                    </TextBlock.RenderTransform>
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource ItemIcon}">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRefreshing}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <DataTrigger.EnterActions>
+                                                        <BeginStoryboard x:Name="Spin">
+                                                            <Storyboard RepeatBehavior="Forever">
+                                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                                 From="0" To="360" Duration="0:0:1" />
+                                                            </Storyboard>
+                                                        </BeginStoryboard>
+                                                    </DataTrigger.EnterActions>
+                                                    <DataTrigger.ExitActions>
+                                                        <StopStoryboard BeginStoryboardName="Spin" />
+                                                    </DataTrigger.ExitActions>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
