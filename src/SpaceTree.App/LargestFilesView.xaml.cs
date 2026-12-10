@@ -27,6 +27,11 @@ public partial class LargestFilesView : UserControl
     /// <summary>Right-click or Shift+F10 on a row; the point is in device pixels, the flag is true while Shift is held.</summary>
     public event EventHandler<ItemMenuRequestedEventArgs>? ItemMenuRequested;
 
+    /// <summary>The Export… button was clicked.</summary>
+    public event EventHandler? ExportRequested;
+
+    private void Export_Click(object sender, RoutedEventArgs e) => ExportRequested?.Invoke(this, EventArgs.Empty);
+
     private void Attach(LargestFilesViewModel? viewModel)
     {
         if (_viewModel is not null)

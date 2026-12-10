@@ -25,6 +25,11 @@ public partial class FileTypesView : UserControl
         };
     }
 
+    /// <summary>The Export… button was clicked.</summary>
+    public event EventHandler? ExportRequested;
+
+    private void Export_Click(object sender, RoutedEventArgs e) => ExportRequested?.Invoke(this, EventArgs.Empty);
+
     private void Attach(FileTypesViewModel? viewModel)
     {
         if (_viewModel is not null)

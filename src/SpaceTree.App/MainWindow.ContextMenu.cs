@@ -76,7 +76,7 @@ public partial class MainWindow : IClipboard
         var prompts = new UserPrompts(this, SuspendLiveUpdatesScope);
         var permanentDelete = new PermanentDeleteWorkflow(view, shell, prompts);
         var recycle = new RecycleWorkflow(view, shell, prompts, permanentDelete);
-        var menu = new ContextMenuViewModel(view, this, recycle, RefreshVolumeFor(root), permanentDelete);
+        var menu = new ContextMenuViewModel(view, this, recycle, RefreshVolumeFor(root), permanentDelete, folder => StartExport(ExportKind.Tree, folder));
         UseLargestFiles(view, recycle, permanentDelete, root);
         UseFileTypes(view);
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
@@ -203,6 +203,7 @@ public partial class MainWindow : IClipboard
         }
 
         menuViewModel.Target = target;
+        menuViewModel.ExportFolderCommand.NotifyCanExecuteChanged();
         UIElement placementTarget = TreeGrid;
         if (fromKeyboard)
         {

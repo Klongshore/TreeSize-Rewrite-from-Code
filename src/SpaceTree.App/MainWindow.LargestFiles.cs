@@ -16,6 +16,7 @@ public partial class MainWindow
     {
         _largestFilesView.ShowInTreeRequested += (_, _) => ShowLargestFileInTree();
         _largestFilesView.ItemMenuRequested += LargestFilesView_ItemMenuRequested;
+        _largestFilesView.ExportRequested += (_, _) => StartExport(ExportKind.LargestFiles);
         ViewPane.Items.Add(new TabItem { Header = "Largest Files", Tag = PaneTab.LargestFiles, Content = _largestFilesView });
         _pane.AddTab(PaneTab.LargestFiles);
 

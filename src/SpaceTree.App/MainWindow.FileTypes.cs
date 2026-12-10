@@ -15,6 +15,7 @@ public partial class MainWindow
 
     private void InitializeFileTypesTab()
     {
+        _fileTypesView.ExportRequested += (_, _) => StartExport(ExportKind.FileTypes);
         ViewPane.Items.Add(new TabItem { Header = "File Types", Tag = PaneTab.FileTypes, Content = _fileTypesView });
         _pane.AddTab(PaneTab.FileTypes);
     }

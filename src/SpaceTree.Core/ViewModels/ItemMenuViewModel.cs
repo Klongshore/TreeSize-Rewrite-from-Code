@@ -18,6 +18,7 @@ public class ItemMenuViewModel
     private readonly PermanentDeleteWorkflow? _permanentDelete;
     private readonly Func<Task>? _refreshVolume;
     private readonly bool _isTree;
+    private readonly Action<Item>? _exportFolder;
 
     /// <param name="selection">The Items the menu acts on.</param>
     /// <param name="tree">The tree: Show in tree reveals an Item in it, and Refresh updates it.</param>
@@ -26,7 +27,7 @@ public class ItemMenuViewModel
     /// What Refresh does where a Catch-up keeps the whole Volume current (NTFS, running as administrator): catch up the whole
     /// Volume instead of Walk Scanning one folder. Null elsewhere.
     /// </param>
-    public ItemMenuViewModel(IItemSelection selection, TreeViewModel tree, IClipboard clipboard, RecycleWorkflow? recycle, Func<Task>? refreshVolume, bool isTree, PermanentDeleteWorkflow? permanentDelete = null)
+    public ItemMenuViewModel(IItemSelection selection, TreeViewModel tree, IClipboard clipboard, RecycleWorkflow? recycle, Func<Task>? refreshVolume, bool isTree, PermanentDeleteWorkflow? permanentDelete = null, Action<Item>? exportFolder = null)
     {
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(tree);
@@ -38,11 +39,13 @@ public class ItemMenuViewModel
         _permanentDelete = permanentDelete;
         _refreshVolume = refreshVolume;
         _isTree = isTree;
+        _exportFolder = exportFolder;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => _isTree, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         CopyPathCommand = new RelayCommand(CopyPath);
         RecycleCommand = new AsyncRelayCommand(RecycleAsync, () => _recycle is not null);
         PermanentDeleteCommand = new AsyncRelayCommand(PermanentDeleteAsync, () => _permanentDelete is not null);
         ShowInTreeCommand = new RelayCommand(ShowInTree, () => ShowInTreeVisible);
+        ExportFolderCommand = new RelayCommand(ExportFolder, () => ExportFolderAvailable);
     }
 
     /// <summary>The row the tree's menu was opened on; always null for other lists.</summary>
@@ -69,6 +72,18 @@ public class ItemMenuViewModel
     /// available, catches up the whole Volume.
     /// </summary>
     public IAsyncRelayCommand RefreshCommand { get; }
+
+    /// <summary>
+    /// True when "Export this folder…" applies: this is the tree's menu, an export is wired up, and exactly one Item is
+    /// selected (or targeted) and it is a folder that was scanned (not a Link).
+    /// </summary>
+    public bool ExportFolderAvailable => ExportFolderVisible && SingleFolder() is not null;
+
+    /// <summary>True for the tree's menu when an export is wired up: "Export this folder…" is shown there, greyed unless <see cref="ExportFolderAvailable"/>.</summary>
+    public bool ExportFolderVisible => _isTree && _exportFolder is not null;
+
+    /// <summary>Asks the App to export the one selected folder; does nothing for anything else.</summary>
+    public IRelayCommand ExportFolderCommand { get; }
 
     /// <summary>Expands the tree down to the one selected Item and selects it.</summary>
     public IRelayCommand ShowInTreeCommand { get; }
@@ -100,6 +115,17 @@ public class ItemMenuViewModel
         if (_selection.SelectedItems is [var item])
         {
             _tree.Reveal(item);
+        }
+    }
+
+    private Item? SingleFolder() =>
+        _selection.SelectedItems is [{ Children: not null } folder] ? folder : null;
+
+    private void ExportFolder()
+    {
+        if (_exportFolder is not null && _isTree && SingleFolder() is { } folder)
+        {
+            _exportFolder(folder);
         }
     }
 
