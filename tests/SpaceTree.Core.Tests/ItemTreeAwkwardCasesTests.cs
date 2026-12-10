@@ -291,6 +291,26 @@ public sealed class ItemTreeAwkwardCasesTests
     }
 
     [TestMethod]
+    public void given_files_with_the_invalid_file_id_when_built_then_they_are_never_grouped()
+    {
+        var tree = Build(Folder(1, 0, @"C:\"), File(2, 1, "a", 10, fileId: ulong.MaxValue), File(3, 1, "b", 10, fileId: ulong.MaxValue));
+
+        Assert.AreEqual(20L, tree.Root.SizeOnDisk);
+        Assert.IsNull(Find(tree, "b").HardLinkCarrier);
+    }
+
+    [TestMethod]
+    public void given_folder_with_children_when_attached_then_throws()
+    {
+        var tree = Build(Folder(1, 0, @"C:\"));
+        var folder = new Item(Folder(2, 1, "Full"));
+        folder.AddChild(new Item(File(3, 2, "a", 10)));
+        tree.Root.AddChild(folder);
+
+        Assert.ThrowsExactly<ArgumentException>(() => tree.OnAttached(folder));
+    }
+
+    [TestMethod]
     public void given_scan_root_when_removed_then_throws()
     {
         var tree = Build(Folder(1, 0, @"C:\"));

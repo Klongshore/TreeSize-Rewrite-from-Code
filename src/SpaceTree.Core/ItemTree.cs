@@ -22,6 +22,11 @@ public sealed class ItemTree
     internal void OnAttached(Item item)
     {
         var parent = item.Parent ?? throw new ArgumentException("The Item is not attached to a folder.", nameof(item));
+        if (item.Children is { Count: > 0 })
+        {
+            throw new ArgumentException("Attach a folder before its children, one Item at a time.", nameof(item));
+        }
+
         _hardLinks.Add(item, moveTotals: true);
         item.AddToAncestorTotals(item.CountedSizeOnDisk, item.CountedLogicalSize);
         if (item.IsLowerBound)

@@ -65,9 +65,7 @@ public sealed class WalkScanner : IScanner
                 }
 
                 // Junctions and symbolic links become Link Items and are never entered.
-                var folderPath = folder.Path;
-                var name = entry.Name;
-                sink.Add(ToRecord(entry, id, folder.Id, () => CompressedFileSize(Path.Join(folderPath, name))));
+                sink.Add(ToRecord(entry, id, folder.Id, folder.Path, CompressedFileSize));
                 itemsFound++;
             }
 
@@ -79,11 +77,13 @@ public sealed class WalkScanner : IScanner
 
     /// <summary>
     /// The record for an entry that is not entered: a file or a Link. A Link has size 0. A compressed or sparse
-    /// file's Size on Disk comes from <paramref name="compressedFileSize"/> (null when it can't be read). A
+    /// file's Size on Disk comes from <paramref name="compressedFileSize"/>, given the file's full path (null when
+    /// it can't be read). A
     /// cloud-only file keeps the listing's sizes and <paramref name="compressedFileSize"/> is never called, so
     /// nothing can make OneDrive download it.
     /// </summary>
-    internal static ItemRecord ToRecord(in DirectoryEntry entry, ulong id, ulong parentId, Func<long?> compressedFileSize)
+    internal static ItemRecord ToRecord(
+        in DirectoryEntry entry, ulong id, ulong parentId, string folderPath, Func<string, long?> compressedFileSize)
     {
         if (entry.IsFolder || entry.IsLink)
         {
@@ -110,7 +110,7 @@ public sealed class WalkScanner : IScanner
         }
         else if ((fileFlags & (ItemFlags.Compressed | ItemFlags.Sparse)) != 0)
         {
-            sizeOnDisk = compressedFileSize() ?? sizeOnDisk;
+            sizeOnDisk = compressedFileSize(Path.Join(folderPath, entry.Name)) ?? sizeOnDisk;
         }
 
         return new ItemRecord(id, parentId, entry.Name, sizeOnDisk, entry.LogicalSize, entry.LastModifiedUtc, fileFlags, entry.FileId);

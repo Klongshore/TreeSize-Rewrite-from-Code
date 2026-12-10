@@ -91,8 +91,12 @@ public sealed class Item
 
     internal bool IsFolder => _children is not null;
 
-    /// <summary>A file whose FileId is known, so it may share its data with other hard links.</summary>
-    internal bool CanBeHardLinked => _children is null && FileId != 0 && !Flags.HasFlag(ItemFlags.Link);
+    /// <summary>
+    /// A file whose FileId is known, so it may share its data with other hard links. All ones is
+    /// FILE_INVALID_FILE_ID (ReFS reports it when the id doesn't fit in 64 bits), so it is as unknown as 0.
+    /// </summary>
+    internal bool CanBeHardLinked =>
+        _children is null && FileId is not 0 and not ulong.MaxValue && !Flags.HasFlag(ItemFlags.Link);
 
     /// <summary>What this Item adds to its parent's totals: nothing for a hard link counted elsewhere.</summary>
     internal long CountedSizeOnDisk => HardLinkCarrier is null ? SizeOnDisk : 0;

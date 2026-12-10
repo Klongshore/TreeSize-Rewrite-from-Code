@@ -20,7 +20,7 @@ public sealed class WalkScannerRecordTests
         new("name", attributes, reparseTag, logicalSize, sizeOnDisk, Modified, FileId: 42);
 
     private static ItemRecord ToRecord(DirectoryEntry entry, long? compressedSize = 4096) =>
-        WalkScanner.ToRecord(entry, id: 7, parentId: 3, () => compressedSize);
+        WalkScanner.ToRecord(entry, id: 7, parentId: 3, @"C:\Data", _ => compressedSize);
 
     [TestMethod]
     public void given_plain_file_when_recorded_then_sizes_come_from_the_listing()
@@ -61,6 +61,20 @@ public sealed class WalkScannerRecordTests
     }
 
     [TestMethod]
+    public void given_compressed_file_when_recorded_then_its_compressed_size_is_read_by_its_full_path()
+    {
+        string? path = null;
+
+        WalkScanner.ToRecord(Entry(Compressed), 7, 3, @"C:\Data", p =>
+        {
+            path = p;
+            return 4096;
+        });
+
+        Assert.AreEqual(@"C:\Data\name", path);
+    }
+
+    [TestMethod]
     public void given_compressed_size_unavailable_when_recorded_then_the_listing_size_is_kept()
     {
         var record = ToRecord(Entry(Compressed), compressedSize: null);
@@ -76,7 +90,7 @@ public sealed class WalkScannerRecordTests
     {
         var touched = false;
 
-        var record = WalkScanner.ToRecord(Entry(attribute | Sparse, sizeOnDisk: 0), 7, 3, () =>
+        var record = WalkScanner.ToRecord(Entry(attribute | Sparse, sizeOnDisk: 0), 7, 3, @"C:\Data", _ =>
         {
             touched = true;
             return 0;
