@@ -89,7 +89,8 @@ public sealed class NtfsFixtureCatchUpTests
         var volume = new WindowsVolumeProvider().GetVolumeFor(_fixturePath);
         using var journal = NtfsChangeJournal.TryOpen(volume);
         Assert.IsNotNull(journal);
-        var file = Path.Combine(_fixturePath, FixtureLayout.TinyFile);
+        var file = Path.Combine(_fixturePath, "fixup-probe.txt");
+        File.WriteAllBytes(file, new byte[FixtureLayout.TinyFileSize]);
         var id = FileId(file);
 
         var states = journal.ReadStates([id]);
@@ -135,7 +136,11 @@ public sealed class NtfsFixtureCatchUpTests
             + string.Concat(onlyActual.Select(line => $"  caught-up only: {line}\n")));
     }
 
-    /// <summary>One line per Item below the Scan Root.</summary>
+    /// <summary>
+    /// One line per Item below the Scan Root. A folder's date is left out: NTFS writes the date a folder gets when something
+    /// in it is created, deleted or renamed to the folder's MFT record some time later, so it can differ by milliseconds
+    /// between a Catch-up and a Fast Scan taken after it. The newest date of the files below is still compared.
+    /// </summary>
     private static HashSet<string> Normalise(ItemTree tree) =>
         Descendants(tree.Root)
             .Select(item => string.Join(
@@ -144,7 +149,7 @@ public sealed class NtfsFixtureCatchUpTests
                 item.Flags,
                 item.OwnLogicalSize.ToString(CultureInfo.InvariantCulture),
                 item.OwnSizeOnDisk.ToString(CultureInfo.InvariantCulture),
-                item.LastModifiedUtc.ToString("O", CultureInfo.InvariantCulture),
+                item.Flags.HasFlag(ItemFlags.Folder) ? "-" : item.LastModifiedUtc.ToString("O", CultureInfo.InvariantCulture),
                 item.HardLinkCarrier is { } carrier ? RelativePath(tree.Root, carrier) : "-"))
             .ToHashSet(StringComparer.Ordinal);
 
