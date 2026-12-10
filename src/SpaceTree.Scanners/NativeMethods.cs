@@ -27,7 +27,12 @@ internal static partial class NativeMethods
     public const int ERROR_INVALID_LEVEL = 124;
 
     public const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;
+    public const uint FILE_ATTRIBUTE_SPARSE_FILE = 0x200;
     public const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+    public const uint FILE_ATTRIBUTE_COMPRESSED = 0x800;
+    public const uint FILE_ATTRIBUTE_OFFLINE = 0x1000;
+    public const uint FILE_ATTRIBUTE_RECALL_ON_OPEN = 0x40000;
+    public const uint FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x400000;
     public const uint IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003;
     public const uint IO_REPARSE_TAG_SYMLINK = 0xA000000C;
 
@@ -50,6 +55,12 @@ internal static partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool FindClose(nint findFile);
+
+    public const uint INVALID_FILE_SIZE = 0xFFFFFFFF;
+
+    /// <summary>Reads a file's allocation from its metadata; the file's data is never read.</summary>
+    [LibraryImport("kernel32.dll", EntryPoint = "GetCompressedFileSizeW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial uint GetCompressedFileSize(string fileName, out uint fileSizeHigh);
 
     [LibraryImport("kernel32.dll", EntryPoint = "GetDiskFreeSpaceW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]

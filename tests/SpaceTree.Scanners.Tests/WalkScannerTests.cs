@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using Moq;
@@ -6,7 +8,7 @@ using SpaceTree.Core;
 namespace SpaceTree.Scanners.Tests;
 
 [TestClass]
-public sealed class WalkScannerTests
+public sealed partial class WalkScannerTests
 {
     private delegate void AddCallback(in ItemRecord record);
 
@@ -108,27 +110,18 @@ public sealed class WalkScannerTests
     }
 
     [TestMethod]
-    public async Task given_a_junction_to_a_folder_when_walk_scanned_then_it_is_reported_but_not_entered()
+    public async Task given_a_junction_to_a_folder_when_walk_scanned_then_it_is_a_link_and_not_entered()
     {
         CreateFile(@"Target\data.bin", 100);
         var junction = Path.Combine(_scanRootPath, "Junction");
-        using (var mklink = System.Diagnostics.Process.Start(
-                   new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{Path.Combine(_scanRootPath, "Target")}\"")
-                   {
-                       UseShellExecute = false,
-                       CreateNoWindow = true,
-                   })!)
-        {
-            await mklink.WaitForExitAsync();
-            Assert.AreEqual(0, mklink.ExitCode, "mklink /J failed");
-        }
+        Assert.AreEqual(0, await RunAsync("cmd.exe", $"/c mklink /J \"{junction}\" \"{Path.Combine(_scanRootPath, "Target")}\""), "mklink /J failed");
 
         try
         {
             var (_, records) = await ScanAsync(CancellationToken.None);
 
             CollectionAssert.AreEquivalent(
-                new[] { "|Folder|0", "Target|Folder|0", @"Target\data.bin|None|100", "Junction|Folder|0" },
+                new[] { "|Folder|0", "Target|Folder|0", @"Target\data.bin|None|100", "Junction|Folder, Link|0" },
                 Describe(records));
         }
         finally
@@ -136,6 +129,98 @@ public sealed class WalkScannerTests
             // Remove the junction itself first; a recursive delete can fail on it.
             Directory.Delete(junction);
         }
+    }
+
+    [TestMethod]
+    public async Task given_a_symbolic_link_to_a_folder_when_walk_scanned_then_it_is_a_link_and_not_entered()
+    {
+        CreateFile(@"Target\data.bin", 100);
+        var link = Path.Combine(_scanRootPath, "SymLink");
+        await CreateFolderSymbolicLinkAsync(link, Path.Combine(_scanRootPath, "Target"));
+
+        try
+        {
+            var (_, records) = await ScanAsync(CancellationToken.None);
+
+            CollectionAssert.AreEquivalent(
+                new[] { "|Folder|0", "Target|Folder|0", @"Target\data.bin|None|100", "SymLink|Folder, Link|0" },
+                Describe(records));
+        }
+        finally
+        {
+            Directory.Delete(link);
+        }
+    }
+
+    [TestMethod]
+    public async Task given_a_symbolic_link_loop_when_walk_scanned_then_the_scan_terminates()
+    {
+        CreateFile(@"Inner\data.bin", 100);
+        var loop = Path.Combine(_scanRootPath, "Inner", "Loop");
+        await CreateFolderSymbolicLinkAsync(loop, _scanRootPath);
+
+        try
+        {
+            using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var (outcome, records) = await ScanAsync(cancel.Token);
+
+            Assert.IsTrue(outcome.Completed, "the Scan was still running after 60 s");
+            CollectionAssert.AreEquivalent(
+                new[] { "|Folder|0", "Inner|Folder|0", @"Inner\data.bin|None|100", @"Inner\Loop|Folder, Link|0" },
+                Describe(records));
+        }
+        finally
+        {
+            Directory.Delete(loop);
+        }
+    }
+
+    [TestMethod]
+    public async Task given_two_hard_links_to_one_file_when_walk_scanned_then_both_have_the_same_non_zero_file_id()
+    {
+        CreateFile(@"A\file.bin", 5000);
+        Directory.CreateDirectory(Path.Combine(_scanRootPath, "B"));
+        Assert.IsTrue(
+            CreateHardLink(Path.Combine(_scanRootPath, "B", "link.bin"), Path.Combine(_scanRootPath, "A", "file.bin"), 0),
+            $"CreateHardLinkW failed: {Marshal.GetLastPInvokeError()}");
+
+        var (_, records) = await ScanAsync(CancellationToken.None);
+
+        var file = records.Single(r => r.Name == "file.bin");
+        var link = records.Single(r => r.Name == "link.bin");
+        Assert.AreNotEqual(0UL, file.FileId);
+        Assert.AreEqual(file.FileId, link.FileId);
+    }
+
+    [TestMethod]
+    public async Task given_a_compressed_file_when_walk_scanned_then_its_size_on_disk_is_below_its_logical_size()
+    {
+        CreateFile("zeros.bin", 1024 * 1024);
+        Assert.AreEqual(0, await RunAsync("compact.exe", $"/c \"{Path.Combine(_scanRootPath, "zeros.bin")}\""), "compact /c failed");
+
+        var (_, records) = await ScanAsync(CancellationToken.None);
+
+        var file = records.Single(r => r.Name == "zeros.bin");
+        Assert.IsTrue(file.Flags.HasFlag(ItemFlags.Compressed), file.Flags.ToString());
+        Assert.IsTrue(file.SizeOnDisk < file.LogicalSize, $"SizeOnDisk {file.SizeOnDisk}, LogicalSize {file.LogicalSize}");
+    }
+
+    [TestMethod]
+    public async Task given_a_sparse_file_when_walk_scanned_then_its_size_on_disk_is_below_its_logical_size()
+    {
+        CreateFile("sparse.bin", 1024 * 1024);
+        var path = Path.Combine(_scanRootPath, "sparse.bin");
+        if (await RunAsync("fsutil.exe", $"sparse setflag \"{path}\"") != 0
+            || await RunAsync("fsutil.exe", $"sparse setrange \"{path}\" 0 {1024 * 1024}") != 0)
+        {
+            Assert.Inconclusive("fsutil sparse failed; it may need administrator rights.");
+        }
+
+        var (_, records) = await ScanAsync(CancellationToken.None);
+
+        var file = records.Single(r => r.Name == "sparse.bin");
+        Assert.IsTrue(file.Flags.HasFlag(ItemFlags.Sparse), file.Flags.ToString());
+        Assert.IsTrue(file.SizeOnDisk < file.LogicalSize, $"SizeOnDisk {file.SizeOnDisk}, LogicalSize {file.LogicalSize}");
     }
 
     [TestMethod]
@@ -147,6 +232,35 @@ public sealed class WalkScannerTests
 
         Assert.AreEqual(new ScanOutcome(ScanKind.Walk, Completed: false, Journal: null), outcome);
     }
+
+    /// <summary>Creates a folder symbolic link, or marks the test Inconclusive: it needs admin rights or Developer Mode.</summary>
+    private static async Task CreateFolderSymbolicLinkAsync(string link, string target)
+    {
+        if (await RunAsync("cmd.exe", $"/c mklink /D \"{link}\" \"{target}\"") != 0)
+        {
+            Assert.Inconclusive("mklink /D failed; creating symbolic links needs administrator rights or Developer Mode.");
+        }
+    }
+
+    private static async Task<int> RunAsync(string fileName, string arguments)
+    {
+        using var process = Process.Start(new ProcessStartInfo(fileName, arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        await process.WaitForExitAsync();
+        await Task.WhenAll(output, error);
+        return process.ExitCode;
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateHardLinkW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateHardLink(string fileName, string existingFileName, nint securityAttributes);
 
     private void CreateFile(string relativePath, int length)
     {

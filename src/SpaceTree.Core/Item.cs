@@ -7,16 +7,19 @@ public sealed class Item
 
     internal Item(in ItemRecord record)
     {
+        // A Link is never followed: it has size 0 and no children, whatever the record says.
+        var isLink = record.Flags.HasFlag(ItemFlags.Link);
         Id = record.Id;
         Name = record.Name;
-        OwnSizeOnDisk = record.SizeOnDisk;
-        OwnLogicalSize = record.LogicalSize;
-        SizeOnDisk = record.SizeOnDisk;
-        LogicalSize = record.LogicalSize;
+        OwnSizeOnDisk = isLink ? 0 : record.SizeOnDisk;
+        OwnLogicalSize = isLink ? 0 : record.LogicalSize;
+        SizeOnDisk = OwnSizeOnDisk;
+        LogicalSize = OwnLogicalSize;
         LastModifiedUtc = record.LastModifiedUtc;
         Flags = record.Flags;
         FileId = record.FileId;
-        _children = record.Flags.HasFlag(ItemFlags.Folder) ? [] : null;
+        _children = record.Flags.HasFlag(ItemFlags.Folder) && !isLink ? [] : null;
+        IsLowerBound = record.Flags.HasFlag(ItemFlags.Unreadable);
     }
 
     public ulong Id { get; }
@@ -59,7 +62,10 @@ public sealed class Item
     /// <summary>The Item's own length as reported by the scanner (0 for folders).</summary>
     public long OwnLogicalSize { get; }
 
-    /// <summary>Total Size on Disk: the Item's own for files, the sum over all children for folders.</summary>
+    /// <summary>
+    /// Total Size on Disk: the Item's own for files, the sum over all children for folders
+    /// (a hard link counted elsewhere adds 0).
+    /// </summary>
     public long SizeOnDisk { get; private set; }
 
     /// <summary>Total Logical Size: the Item's own for files, the sum over all children for folders.</summary>
@@ -72,12 +78,91 @@ public sealed class Item
     /// <summary>NTFS file reference; 0 when unknown.</summary>
     public ulong FileId { get; }
 
+    /// <summary>
+    /// True when the totals are only "at least" values: the Item is Unreadable or has a lower-bound Item below it.
+    /// </summary>
+    public bool IsLowerBound { get; private set; }
+
+    /// <summary>
+    /// For a hard link that doesn't count toward folder totals: the member of its hard-link group that does
+    /// (the one with the smallest full path). Null for every other Item.
+    /// </summary>
+    public Item? HardLinkCarrier { get; internal set; }
+
     internal bool IsFolder => _children is not null;
+
+    /// <summary>
+    /// A file whose FileId is known, so it may share its data with other hard links. All ones is
+    /// FILE_INVALID_FILE_ID (ReFS reports it when the id doesn't fit in 64 bits), so it is as unknown as 0.
+    /// </summary>
+    internal bool CanBeHardLinked =>
+        _children is null && FileId is not 0 and not ulong.MaxValue && !Flags.HasFlag(ItemFlags.Link);
+
+    /// <summary>What this Item adds to its parent's totals: nothing for a hard link counted elsewhere.</summary>
+    internal long CountedSizeOnDisk => HardLinkCarrier is null ? SizeOnDisk : 0;
+
+    internal long CountedLogicalSize => HardLinkCarrier is null ? LogicalSize : 0;
+
+    /// <summary>Adds the deltas to the totals of every folder above this Item.</summary>
+    internal void AddToAncestorTotals(long sizeOnDisk, long logicalSize)
+    {
+        for (var folder = Parent; folder is not null; folder = folder.Parent)
+        {
+            folder.SizeOnDisk += sizeOnDisk;
+            folder.LogicalSize += logicalSize;
+        }
+    }
+
+    /// <summary>
+    /// Recomputes <see cref="IsLowerBound"/> for this folder from its children, then for each folder above it,
+    /// stopping as soon as one doesn't change. Call it after a child was added or removed.
+    /// </summary>
+    internal void RefreshLowerBound()
+    {
+        for (var folder = this; folder is not null; folder = folder.Parent)
+        {
+            var isLowerBound = folder.ComputeLowerBound();
+            if (isLowerBound == folder.IsLowerBound)
+            {
+                return;
+            }
+
+            folder.IsLowerBound = isLowerBound;
+        }
+    }
+
+    private bool ComputeLowerBound()
+    {
+        if (Flags.HasFlag(ItemFlags.Unreadable))
+        {
+            return true;
+        }
+
+        if (_children is not null)
+        {
+            foreach (var child in _children)
+            {
+                if (child.IsLowerBound)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     internal void AddChild(Item child)
     {
         child.Parent = this;
         _children!.Add(child);
+    }
+
+    /// <summary>Detaches the child; totals and lower bounds are left to the caller.</summary>
+    internal void RemoveChild(Item child)
+    {
+        _children!.Remove(child);
+        child.Parent = null;
     }
 
     /// <summary>Sets this folder's totals from its children's and sorts them. Children must be finished first.</summary>
@@ -90,14 +175,17 @@ public sealed class Item
 
         long sizeOnDisk = 0;
         long logicalSize = 0;
+        var isLowerBound = Flags.HasFlag(ItemFlags.Unreadable);
         foreach (var child in _children)
         {
-            sizeOnDisk += child.SizeOnDisk;
-            logicalSize += child.LogicalSize;
+            sizeOnDisk += child.CountedSizeOnDisk;
+            logicalSize += child.CountedLogicalSize;
+            isLowerBound |= child.IsLowerBound;
         }
 
         SizeOnDisk = sizeOnDisk;
         LogicalSize = logicalSize;
+        IsLowerBound = isLowerBound;
         _children.Sort(ItemOrder.Default);
     }
 }
