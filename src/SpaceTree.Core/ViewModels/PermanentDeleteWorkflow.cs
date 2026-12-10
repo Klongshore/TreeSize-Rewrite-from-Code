@@ -39,7 +39,7 @@ public sealed class PermanentDeleteWorkflow
         }
 
         var deletable = new List<Item>();
-        foreach (var item in SelectionRules.TopLevel(selection))
+        foreach (var item in SelectionRules.TopLevelWithCaseTwins(selection))
         {
             if (IsDriveRoot(item.FullPath))
             {
@@ -62,8 +62,9 @@ public sealed class PermanentDeleteWorkflow
             return results;
         }
 
-        var paths = deletable.Select(i => i.FullPath).ToList();
-        var total = deletable.Sum(i => i.CountedSizeOnDisk);
+        // Paths that differ only by case name the same file on Windows: send each once, but remove every Item with that path.
+        var paths = deletable.Select(i => i.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var total = deletable.DistinctBy(i => i.FullPath, StringComparer.OrdinalIgnoreCase).Sum(i => i.CountedSizeOnDisk);
         if (!_prompts.ConfirmPermanentDelete(paths, total))
         {
             return [];

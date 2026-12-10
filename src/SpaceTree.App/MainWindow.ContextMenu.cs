@@ -313,12 +313,16 @@ public partial class MainWindow : IClipboard
             return;
         }
 
-        if (e.Key == System.Windows.Input.Key.Delete && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift
-            && MenuViewModel is { } permanent && permanent.PermanentDeleteCommand.CanExecute(null))
+        if (e.Key == System.Windows.Input.Key.Delete && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift)
         {
+            // Handled even when the command can't run, so Shift+Delete never falls through to Recycle.
             e.Handled = true;
-            permanent.Target = null;
-            permanent.PermanentDeleteCommand.Execute(null);
+            if (MenuViewModel is { } permanent && permanent.PermanentDeleteCommand.CanExecute(null))
+            {
+                permanent.Target = null;
+                permanent.PermanentDeleteCommand.Execute(null);
+            }
+
             return;
         }
 

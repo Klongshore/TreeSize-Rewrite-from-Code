@@ -157,4 +157,21 @@ public sealed class PermanentDeleteTests
         _shell.Verify(s => s.DeletePermanentlyAsync(It.Is<IReadOnlyList<string>>(l => l.SequenceEqual(new[] { @"C:\Users\b.bin" }))), Times.Once);
         Assert.AreEqual(50, view.Tree!.Root.SizeOnDisk);
     }
+
+    [TestMethod]
+    public async Task given_case_twin_items_when_deleting_then_the_shell_is_asked_once_and_both_leave_the_tree()
+    {
+        var view = new TreeViewModel(Build([.. Layout, File(6, 2, "A.BIN", 7)]));
+        var workflow = new PermanentDeleteWorkflow(view, _shell.Object, _prompts.Object);
+        UserConfirms(true);
+        IReadOnlyList<string>? sent = null;
+        _shell.Setup(s => s.DeletePermanentlyAsync(It.IsAny<IReadOnlyList<string>>()))
+            .Callback((IReadOnlyList<string> paths) => sent = paths)
+            .ReturnsAsync((IReadOnlyList<string> paths) => paths.Select(p => new RecycleResult(p, RecycleOutcome.Deleted, null)).ToList());
+
+        await workflow.RunAsync([ItemAt(view, @"C:\Users\a.bin"), ItemAt(view, @"C:\Users\A.BIN")]);
+
+        Assert.HasCount(1, sent!);
+        Assert.AreEqual(300, view.Tree!.Root.Children!.Single(c => c.Name == "Users").SizeOnDisk);
+    }
 }
