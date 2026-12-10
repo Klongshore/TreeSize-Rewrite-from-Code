@@ -29,6 +29,9 @@ internal enum ShellMenuOutcome
     /// <summary>The app's own Delete permanently… item.</summary>
     PermanentDelete,
 
+    /// <summary>The app's own Export this folder… item.</summary>
+    ExportFolder,
+
     /// <summary>A command from the Windows menu was invoked: Refresh the parent folders.</summary>
     ShellCommandRan,
 }
@@ -47,6 +50,7 @@ internal static class ShellContextMenu
     private const int RecycleId = 3;
     private const int PermanentDeleteId = 5;
     private const int ShowInTreeId = 4;
+    private const int ExportFolderId = 6;
 
     private const uint CMF_CANRENAME = 0x10;
     private const uint CMF_EXTENDEDVERBS = 0x100;
@@ -77,7 +81,7 @@ internal static class ShellContextMenu
     /// shows gives <see cref="ShellMenuOutcome.Unavailable"/>, so the caller can show the WPF menu; a failure while
     /// running a command is logged and counts as a command that ran.
     /// </summary>
-    public static ShellMenuOutcome Show(HwndSource window, IReadOnlyList<string> paths, int x, int y, bool extendedVerbs, bool recycleEnabled, bool permanentDeleteEnabled, bool showRefresh = true, bool showInTree = false)
+    public static ShellMenuOutcome Show(HwndSource window, IReadOnlyList<string> paths, int x, int y, bool extendedVerbs, bool recycleEnabled, bool permanentDeleteEnabled, bool showRefresh = true, bool showInTree = false, bool? exportFolder = null)
     {
         var pidls = new List<IntPtr>();
         var hmenu = IntPtr.Zero;
@@ -128,7 +132,7 @@ internal static class ShellContextMenu
             var hr = menu.QueryContextMenu(hmenu, 0, FirstShellId, LastShellId, CMF_CANRENAME | (extendedVerbs ? CMF_EXTENDEDVERBS : 0));
             Marshal.ThrowExceptionForHR(hr);
             RemoveDelete(menu, hmenu, hr & 0xFFFF);
-            InsertOwnItems(hmenu, recycleEnabled, permanentDeleteEnabled, showRefresh, showInTree);
+            InsertOwnItems(hmenu, recycleEnabled, permanentDeleteEnabled, showRefresh, showInTree, exportFolder);
 
             var chosen = Track(window, menu2, menu3, hmenu, x, y);
             return chosen switch
@@ -139,6 +143,7 @@ internal static class ShellContextMenu
                 CopyPathId => ShellMenuOutcome.CopyPath,
                 RecycleId => ShellMenuOutcome.Recycle,
                 PermanentDeleteId => ShellMenuOutcome.PermanentDelete,
+                ExportFolderId => ShellMenuOutcome.ExportFolder,
                 _ when chosen >= FirstShellId => Invoke(menu, hwnd, chosen - FirstShellId, x, y),
                 _ => ShellMenuOutcome.Dismissed,
             };
@@ -202,8 +207,8 @@ internal static class ShellContextMenu
         }
     }
 
-    /// <summary>The app's own items at the top (ids 1 to 5), then a separator: Show in tree, Refresh, Copy path, Recycle…, Delete permanently….</summary>
-    private static void InsertOwnItems(IntPtr hmenu, bool recycleEnabled, bool permanentDeleteEnabled, bool showRefresh, bool showInTree)
+    /// <summary>The app's own items at the top (ids 1 to 6), then a separator: Show in tree, Refresh, Copy path, Export this folder… (tree only; <paramref name="exportFolder"/> null hides it, false greys it), Recycle…, Delete permanently….</summary>
+    private static void InsertOwnItems(IntPtr hmenu, bool recycleEnabled, bool permanentDeleteEnabled, bool showRefresh, bool showInTree, bool? exportFolder)
     {
         uint position = 0;
         if (showInTree)
@@ -217,6 +222,11 @@ internal static class ShellContextMenu
         }
 
         InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING, (UIntPtr)CopyPathId, "Copy &path");
+        if (exportFolder is { } exportEnabled)
+        {
+            InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING | (exportEnabled ? 0 : MF_GRAYED), (UIntPtr)ExportFolderId, "&Export this folder…");
+        }
+
         InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING | (recycleEnabled ? 0 : MF_GRAYED), (UIntPtr)RecycleId, "Re&cycle…");
         InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING | (permanentDeleteEnabled ? 0 : MF_GRAYED), (UIntPtr)PermanentDeleteId, "Delete &permanently…");
         InsertMenuW(hmenu, position, MF_BYPOSITION | MF_SEPARATOR, UIntPtr.Zero, null);

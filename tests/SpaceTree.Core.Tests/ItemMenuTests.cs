@@ -164,4 +164,34 @@ public sealed class ItemMenuTests
 
         CollectionAssert.AreEqual(new[] { "Users", "notes.txt" }, items.Select(i => i.Name).ToArray());
     }
+
+    [TestMethod]
+    public void given_one_folder_selected_in_the_tree_when_export_folder_then_the_hook_gets_that_folder()
+    {
+        var tree = CreateTree();
+        var exported = new List<Item>();
+        var folder = ItemAt(tree, @"C:\Users");
+        var menu = new ItemMenuViewModel(Selection(folder), tree, Mock.Of<IClipboard>(), null, null, isTree: true, exportFolder: exported.Add);
+
+        menu.ExportFolderCommand.Execute(null);
+
+        Assert.IsTrue(menu.ExportFolderAvailable);
+        CollectionAssert.AreEqual(new[] { folder }, exported);
+    }
+
+    [TestMethod]
+    public void given_a_file_or_several_items_selected_when_export_folder_then_nothing_is_exported_and_it_is_unavailable()
+    {
+        var tree = CreateTree();
+        var exported = new List<Item>();
+        var file = new ItemMenuViewModel(Selection(ItemAt(tree, @"C:\notes.txt")), tree, Mock.Of<IClipboard>(), null, null, isTree: true, exportFolder: exported.Add);
+        var two = new ItemMenuViewModel(Selection(ItemAt(tree, @"C:\Users"), ItemAt(tree, @"C:\notes.txt")), tree, Mock.Of<IClipboard>(), null, null, isTree: true, exportFolder: exported.Add);
+
+        file.ExportFolderCommand.Execute(null);
+        two.ExportFolderCommand.Execute(null);
+
+        Assert.IsFalse(file.ExportFolderAvailable);
+        Assert.IsFalse(two.ExportFolderAvailable);
+        Assert.IsEmpty(exported);
+    }
 }

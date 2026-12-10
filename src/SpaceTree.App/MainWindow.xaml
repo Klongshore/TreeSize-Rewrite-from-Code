@@ -22,13 +22,19 @@
         <CommandBinding Command="{x:Static local:MainWindow.ToggleSidePaneCommand}"
                         Executed="ToggleSidePane_Executed" CanExecute="ToggleSidePane_CanExecute" />
         <CommandBinding Command="{x:Static local:MainWindow.FocusFilterCommand}" Executed="FocusFilter_Executed" />
+        <CommandBinding Command="{x:Static local:MainWindow.ExportCommand}"
+                        Executed="Export_Executed" CanExecute="Export_CanExecute" />
     </Window.CommandBindings>
     <Window.InputBindings>
         <KeyBinding Command="{x:Static local:MainWindow.ToggleSidePaneCommand}" Gesture="Ctrl+Shift+P" />
         <KeyBinding Command="{x:Static local:MainWindow.FocusFilterCommand}" Gesture="Ctrl+F" />
+        <KeyBinding Command="{x:Static local:MainWindow.ExportCommand}" Gesture="Ctrl+E" />
     </Window.InputBindings>
     <DockPanel>
     <Menu DockPanel.Dock="Top">
+        <MenuItem Header="_File">
+            <MenuItem Header="_Export…" Command="{x:Static local:MainWindow.ExportCommand}" InputGestureText="Ctrl+E" />
+        </MenuItem>
         <MenuItem Header="_View">
             <!-- DataContext is the ViewPaneViewModel, set in the constructor; enabled once the pane has a tab. -->
             <MenuItem x:Name="SidePaneMenuItem" Header="_Side pane" IsCheckable="True" InputGestureText="Ctrl+Shift+P"
@@ -56,6 +62,13 @@
             <StatusBarItem>
                 <TextBlock x:Name="LiveIndicator" Text="● Live" Visibility="Collapsed"
                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+            </StatusBarItem>
+            <StatusBarItem x:Name="ExportStatusItem" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ExportStatusText" VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <ProgressBar x:Name="ExportProgress" Width="120" Height="12" />
+                    <Button Content="Cancel export" Padding="12,2" Margin="8,0,0,0" Click="CancelExport_Click" />
+                </StackPanel>
             </StatusBarItem>
             <StatusBarItem HorizontalAlignment="Right">
                 <Button Content="Cancel" Padding="12,2" Click="Cancel_Click"
@@ -140,6 +153,7 @@
                 <ContextMenu>
                     <MenuItem Header="_Refresh" Command="{Binding RefreshCommand}" />
                     <MenuItem Header="Copy _path" Command="{Binding CopyPathCommand}" />
+                    <MenuItem Header="_Export this folder…" Command="{Binding ExportFolderCommand}" />
                     <Separator />
                     <MenuItem Header="Re_cycle…" Command="{Binding RecycleCommand}" />
                     <MenuItem Header="Delete _permanently…" Command="{Binding PermanentDeleteCommand}" />
