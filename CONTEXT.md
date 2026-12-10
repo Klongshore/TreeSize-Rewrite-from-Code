@@ -1,0 +1,73 @@
+# SpaceTree
+
+_SpaceTree is a working name; a final name is still to be chosen._
+
+A Windows desktop app that shows where the space on a drive goes: every folder and file, ranked by how much space it uses.
+
+## Language
+
+### Drives and scanning
+
+**Volume**:
+A drive being examined (a local disk, USB stick, network share or cloud-sync drive), recognised by its serial number rather than its current drive letter.
+_Avoid_: Disk, partition, drive map
+
+**Scan Root**:
+The Volume or folder chosen as the top of the tree.
+_Avoid_: Target, start folder, base path
+
+**Scan**:
+Building the size tree below a Scan Root.
+_Avoid_: Crawl, index run
+
+**Fast Scan**:
+A Scan that reads the NTFS Master File Table directly; only possible on NTFS Volumes when running as administrator.
+_Avoid_: MFT scan, quick scan
+
+**Walk Scan**:
+A Scan that lists the Volume folder by folder; works on any Volume, no admin rights needed.
+_Avoid_: Slow scan, recursive scan, directory crawl
+
+**Index**:
+The saved result of the last Scan of a Volume, kept between runs.
+_Avoid_: Cache, snapshot, database, disk map
+
+**Catch-up**:
+Bringing an Index up to date by reading only the changes the NTFS change journal recorded since the Index was saved.
+_Avoid_: Incremental scan, delta scan, sync
+
+**Stale**:
+Describes results shown from an Index while the Scan or Catch-up that will update them is still running.
+_Avoid_: Cached, old, outdated
+
+**Refresh**:
+Re-examining one folder (and everything below it) on user request.
+_Avoid_: Rescan, reload
+
+### Sizes
+
+**Unreadable Folder**:
+A folder the app was denied access to; its size is unknown, so every folder above it shows an "at least" total.
+_Avoid_: Locked folder, protected folder, error folder
+
+**Size on Disk**:
+The space an item actually occupies on the Volume; the default sort key.
+_Avoid_: Allocated size, physical size
+
+**Logical Size**:
+The length an item reports for itself, regardless of compression, sparseness or cloud-only status.
+_Avoid_: File size, apparent size
+
+**Item**:
+A file or folder shown in the tree.
+_Avoid_: Node, entry, object
+
+**Link**:
+A junction, symbolic link or extra hard link; never followed, and the space behind it is counted once per Volume.
+_Avoid_: Shortcut, reparse point (in UI text)
+
+### Actions
+
+**Recycle**:
+Moving an Item to the Windows Recycle Bin after the user confirms.
+_Avoid_: Delete, trash, remove
