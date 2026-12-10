@@ -99,7 +99,7 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Saves the Live updates choice without overwriting the pane's settings, which another object saves.</summary>
+    /// <summary>Saves the Live Updates choice without overwriting the pane's settings, which another object saves.</summary>
     private void SaveLiveUpdatesSetting(bool enabled) => SaveSettings(_settingsStore.Load() with { LiveUpdates = enabled });
 
     /// <summary>What Refresh does on a Volume a Catch-up keeps current: catch up the whole Volume. Null elsewhere (a folder Walk Scan).</summary>
