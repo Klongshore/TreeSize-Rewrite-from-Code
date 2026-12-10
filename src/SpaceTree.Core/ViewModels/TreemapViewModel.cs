@@ -237,6 +237,7 @@ public sealed class TreemapViewModel : PaneViewModelBase, IItemSelection
             if (SetProperty(ref _result, value))
             {
                 _boxesByItem = null;
+                _rightClickedBox = null;
                 OnPropertyChanged(nameof(SelectedBox));
             }
         }

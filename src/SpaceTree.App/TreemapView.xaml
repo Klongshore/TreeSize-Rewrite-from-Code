@@ -16,9 +16,6 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="›" VerticalAlignment="Center" Margin="2,0"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   Visibility="{Binding RelativeSource={RelativeSource PreviousData}, Converter={StaticResource PreviousToVisibility}}" />
                         <Button Content="{Binding Name}" Padding="6,2" Margin="0,0,4,0" Click="Crumb_Click" />
                     </StackPanel>
                 </DataTemplate>
