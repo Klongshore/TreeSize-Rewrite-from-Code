@@ -11,8 +11,10 @@ public sealed class RecycleWorkflow
     private readonly TreeViewModel _tree;
     private readonly IShellOperations _shell;
     private readonly IUserPrompts _prompts;
+    private readonly PermanentDeleteWorkflow? _permanentDelete;
 
-    public RecycleWorkflow(TreeViewModel tree, IShellOperations shell, IUserPrompts prompts)
+    /// <param name="permanentDelete">Offered for Items the Recycle Bin refused; null when Permanent Delete isn't available.</param>
+    public RecycleWorkflow(TreeViewModel tree, IShellOperations shell, IUserPrompts prompts, PermanentDeleteWorkflow? permanentDelete = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(shell);
@@ -20,6 +22,7 @@ public sealed class RecycleWorkflow
         _tree = tree;
         _shell = shell;
         _prompts = prompts;
+        _permanentDelete = permanentDelete;
     }
 
     /// <summary>Runs Recycle on <paramref name="selection"/>.</summary>
@@ -27,7 +30,7 @@ public sealed class RecycleWorkflow
     public async Task<IReadOnlyList<RecycleResult>> RunAsync(IReadOnlyList<Item> selection)
     {
         ArgumentNullException.ThrowIfNull(selection);
-        var items = TopLevel(selection);
+        var items = SelectionRules.TopLevelWithCaseTwins(selection);
         if (items.Count == 0)
         {
             return [];
@@ -52,30 +55,15 @@ public sealed class RecycleWorkflow
 
         if (results.Any(r => r.Outcome != RecycleOutcome.Recycled))
         {
-            _prompts.ShowRecycleSummary(Summary(results));
-        }
-
-        return results;
-    }
-
-    /// <summary>The selected Items below the Scan Root, minus any inside another selected folder (it goes with it).</summary>
-    private static List<Item> TopLevel(IReadOnlyList<Item> selection)
-    {
-        var selected = new HashSet<Item>(selection.Where(i => i.Parent is not null));
-        return selected.Where(i => !HasSelectedAncestor(i, selected)).ToList();
-    }
-
-    private static bool HasSelectedAncestor(Item item, HashSet<Item> selected)
-    {
-        for (var parent = item.Parent; parent is not null; parent = parent.Parent)
-        {
-            if (selected.Contains(parent))
+            var refused = results.Where(r => r.Outcome == RecycleOutcome.Refused).Select(r => r.Path).ToList();
+            var choice = _prompts.ShowRecycleSummary(Summary(results), _permanentDelete is null ? 0 : refused.Count);
+            if (choice == RecycleSummaryChoice.DeleteRefusedPermanently && _permanentDelete is not null && refused.Count > 0)
             {
-                return true;
+                await _permanentDelete.RunOnPathsAsync(refused);
             }
         }
 
-        return false;
+        return results;
     }
 
     /// <summary>"2 Items recycled. 1 refused: D:\vm.vhdx: too big… 1 failed: report.xlsx: the file is open…"</summary>
@@ -88,7 +76,7 @@ public sealed class RecycleWorkflow
         return text.ToString().TrimEnd();
     }
 
-    private static void Append(StringBuilder text, IReadOnlyList<RecycleResult> results, RecycleOutcome outcome, string verb)
+    internal static void Append(StringBuilder text, IReadOnlyList<RecycleResult> results, RecycleOutcome outcome, string verb)
     {
         var matching = results.Where(r => r.Outcome == outcome).ToList();
         if (matching.Count == 0)
@@ -97,7 +85,7 @@ public sealed class RecycleWorkflow
         }
 
         text.Append(matching.Count).Append(matching.Count == 1 ? " Item " : " Items ").Append(verb);
-        if (outcome == RecycleOutcome.Recycled)
+        if (outcome is RecycleOutcome.Recycled or RecycleOutcome.Deleted)
         {
             text.Append(".\n");
             return;

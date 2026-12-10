@@ -89,7 +89,7 @@ public sealed class RecycleTests
             new RecycleResult(@"C:\Users\b.bin", RecycleOutcome.Refused, "too big for the Recycle Bin"),
             new RecycleResult(@"C:\pagefile.sys", RecycleOutcome.Failed, "the file is open in another program"));
         string? summary = null;
-        _prompts.Setup(p => p.ShowRecycleSummary(It.IsAny<string>())).Callback((string s) => summary = s);
+        _prompts.Setup(p => p.ShowRecycleSummary(It.IsAny<string>(), It.IsAny<int>())).Callback((string s, int _) => summary = s);
 
         await workflow.RunAsync([ItemAt(view, @"C:\Users\a.bin"), ItemAt(view, @"C:\Users\b.bin"), ItemAt(view, @"C:\pagefile.sys")]);
 
@@ -129,7 +129,7 @@ public sealed class RecycleTests
 
         await workflow.RunAsync([ItemAt(view, @"C:\pagefile.sys")]);
 
-        _prompts.Verify(p => p.ShowRecycleSummary(It.IsAny<string>()), Times.Never);
+        _prompts.Verify(p => p.ShowRecycleSummary(It.IsAny<string>(), It.IsAny<int>()), Times.Never);
         Assert.AreEqual(1300, view.Tree!.Root.SizeOnDisk);
     }
 

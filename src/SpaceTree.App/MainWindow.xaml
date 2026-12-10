@@ -135,6 +135,7 @@
                     <MenuItem Header="Copy _path" Command="{Binding CopyPathCommand}" />
                     <Separator />
                     <MenuItem Header="Re_cycle…" Command="{Binding RecycleCommand}" />
+                    <MenuItem Header="Delete _permanently…" Command="{Binding PermanentDeleteCommand}" />
                 </ContextMenu>
             </DataGrid.ContextMenu>
             <!-- Each SortMemberPath names a SortColumn; TreeGrid_Sorting hands it to TreeViewModel.SortBy. -->

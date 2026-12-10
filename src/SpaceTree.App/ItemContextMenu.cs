@@ -37,7 +37,7 @@ internal sealed class ItemContextMenu
             {
                 outcome = ShellContextMenu.Show(
                     window, paths, (int)screenPoint.X, (int)screenPoint.Y, extended,
-                    menu.RecycleCommand.CanExecute(null), menu.ShowRefresh, menu.ShowInTreeCommand.CanExecute(null));
+                    menu.RecycleCommand.CanExecute(null), menu.PermanentDeleteCommand.CanExecute(null), menu.ShowRefresh, menu.ShowInTreeCommand.CanExecute(null));
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -70,6 +70,9 @@ internal sealed class ItemContextMenu
                 break;
             case ShellMenuOutcome.Recycle:
                 menu.RecycleCommand.Execute(null);
+                break;
+            case ShellMenuOutcome.PermanentDelete:
+                menu.PermanentDeleteCommand.Execute(null);
                 break;
             case ShellMenuOutcome.ShellCommandRan:
                 _afterShellCommand(paths);
@@ -110,6 +113,7 @@ internal sealed class ItemContextMenu
         result.Items.Add(new MenuItem { Header = "Copy _path", Command = menu.CopyPathCommand });
         result.Items.Add(new Separator());
         result.Items.Add(new MenuItem { Header = "Re_cycle…", Command = menu.RecycleCommand });
+        result.Items.Add(new MenuItem { Header = "Delete _permanently…", Command = menu.PermanentDeleteCommand });
         return result;
     }
 }

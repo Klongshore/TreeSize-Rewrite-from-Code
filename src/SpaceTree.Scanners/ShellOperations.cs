@@ -5,8 +5,9 @@ using SpaceTree.Core;
 namespace SpaceTree.Scanners;
 
 /// <summary>
-/// Recycles with the Windows <c>IFileOperation</c>. An Item that can't go to the Recycle Bin (too big, or a drive with
-/// none) is refused in <c>PreDeleteItem</c>, so nothing is ever deleted permanently. Must run on the UI (STA) thread.
+/// Recycles and permanently deletes with the Windows <c>IFileOperation</c>. In <see cref="RecycleAsync"/>, an Item that
+/// can't go to the Recycle Bin (too big, or a drive with none) is refused in <c>PreDeleteItem</c>, so it is never
+/// deleted permanently by accident. Must run on the UI (STA) thread.
 /// </summary>
 public sealed class ShellOperations : IShellOperations
 {
@@ -26,14 +27,21 @@ public sealed class ShellOperations : IShellOperations
     private static readonly Guid FileOperationClsid = new("3ad05575-8857-4850-9277-11b85bdb8e09");
     private static readonly Guid ShellItemIid = new("43826d1e-e718-42ee-bc55-a1e261c37bfe");
 
-    public Task<IReadOnlyList<RecycleResult>> RecycleAsync(IReadOnlyList<string> paths)
+    public Task<IReadOnlyList<RecycleResult>> RecycleAsync(IReadOnlyList<string> paths) => Run(paths, permanent: false);
+
+    /// <summary>Deletes with no Recycle Bin and no confirmation (the caller asked already). A junction or symbolic link goes, not its target.</summary>
+    public Task<IReadOnlyList<RecycleResult>> DeletePermanentlyAsync(IReadOnlyList<string> paths) => Run(paths, permanent: true);
+
+    private static Task<IReadOnlyList<RecycleResult>> Run(IReadOnlyList<string> paths, bool permanent)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        var sink = new ProgressSink();
+        var sink = new ProgressSink(permanent);
         var operation = (IFileOperation)Activator.CreateInstance(Type.GetTypeFromCLSID(FileOperationClsid, throwOnError: true)!)!;
         try
         {
-            operation.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOFX_RECYCLEONDELETE);
+            operation.SetOperationFlags(permanent
+                    ? FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT
+                    : FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOFX_RECYCLEONDELETE);
             operation.Advise(sink, out var cookie);
             try
             {
@@ -97,13 +105,13 @@ public sealed class ShellOperations : IShellOperations
     }
 
     [ComVisible(true)]
-    private sealed class ProgressSink : IFileOperationProgressSink
+    private sealed class ProgressSink(bool permanent) : IFileOperationProgressSink
     {
         public Dictionary<string, RecycleResult> Results { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         public int PreDeleteItem(uint dwFlags, IShellItem psiItem)
         {
-            if ((dwFlags & TSF_DELETE_RECYCLE_IF_POSSIBLE) != 0)
+            if (permanent || (dwFlags & TSF_DELETE_RECYCLE_IF_POSSIBLE) != 0)
             {
                 return 0;
             }
@@ -124,7 +132,7 @@ public sealed class ShellOperations : IShellOperations
             }
 
             Results[path] = hrDelete >= 0
-                ? new RecycleResult(path, RecycleOutcome.Recycled, null)
+                ? new RecycleResult(path, permanent ? RecycleOutcome.Deleted : RecycleOutcome.Recycled, null)
                 : new RecycleResult(path, RecycleOutcome.Failed, Marshal.GetExceptionForHR(hrDelete)?.Message ?? $"error 0x{hrDelete:X8}");
             return 0;
         }

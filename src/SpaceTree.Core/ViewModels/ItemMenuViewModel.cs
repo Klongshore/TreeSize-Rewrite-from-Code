@@ -3,8 +3,8 @@ using CommunityToolkit.Mvvm.Input;
 namespace SpaceTree.Core.ViewModels;
 
 /// <summary>
-/// The app's own right-click menu items for any list of Items: Show in tree, Refresh (tree only), Copy path and Recycle…
-/// (enabled when given a <see cref="RecycleWorkflow"/>).
+/// The app's own right-click menu items for any list of Items: Show in tree, Refresh (tree only), Copy path, Recycle…
+/// (enabled when given a <see cref="RecycleWorkflow"/>) and Delete permanently… (enabled when given a <see cref="PermanentDeleteWorkflow"/>).
 /// </summary>
 public class ItemMenuViewModel
 {
@@ -15,6 +15,7 @@ public class ItemMenuViewModel
     private readonly TreeViewModel _tree;
     private readonly IClipboard _clipboard;
     private readonly RecycleWorkflow? _recycle;
+    private readonly PermanentDeleteWorkflow? _permanentDelete;
     private readonly Func<Task>? _refreshVolume;
     private readonly bool _isTree;
 
@@ -25,7 +26,7 @@ public class ItemMenuViewModel
     /// What Refresh does where a Catch-up keeps the whole Volume current (NTFS, running as administrator): catch up the whole
     /// Volume instead of Walk Scanning one folder. Null elsewhere.
     /// </param>
-    public ItemMenuViewModel(IItemSelection selection, TreeViewModel tree, IClipboard clipboard, RecycleWorkflow? recycle, Func<Task>? refreshVolume, bool isTree)
+    public ItemMenuViewModel(IItemSelection selection, TreeViewModel tree, IClipboard clipboard, RecycleWorkflow? recycle, Func<Task>? refreshVolume, bool isTree, PermanentDeleteWorkflow? permanentDelete = null)
     {
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(tree);
@@ -34,11 +35,13 @@ public class ItemMenuViewModel
         _tree = tree;
         _clipboard = clipboard;
         _recycle = recycle;
+        _permanentDelete = permanentDelete;
         _refreshVolume = refreshVolume;
         _isTree = isTree;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => _isTree, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         CopyPathCommand = new RelayCommand(CopyPath);
         RecycleCommand = new AsyncRelayCommand(RecycleAsync, () => _recycle is not null);
+        PermanentDeleteCommand = new AsyncRelayCommand(PermanentDeleteAsync, () => _permanentDelete is not null);
         ShowInTreeCommand = new RelayCommand(ShowInTree, () => ShowInTreeVisible);
     }
 
@@ -76,6 +79,9 @@ public class ItemMenuViewModel
     /// <summary>Recycles the selected rows (or the target row when none is selected), after the user confirms.</summary>
     public IAsyncRelayCommand RecycleCommand { get; }
 
+    /// <summary>Permanently deletes the selected rows (or the target row when none is selected), after the user confirms.</summary>
+    public IAsyncRelayCommand PermanentDeleteCommand { get; }
+
     private Task RefreshAsync()
     {
         if (_refreshVolume is not null)
@@ -98,6 +104,8 @@ public class ItemMenuViewModel
     }
 
     private Task RecycleAsync() => _recycle is null ? Task.CompletedTask : _recycle.RunAsync(TargetItems());
+
+    private Task PermanentDeleteAsync() => _permanentDelete is null ? Task.CompletedTask : _permanentDelete.RunAsync(TargetItems());
 
     private void CopyPath()
     {
