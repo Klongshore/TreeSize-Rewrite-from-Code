@@ -199,6 +199,92 @@ public sealed class IndexStoreTests
         });
     }
 
+    [TestMethod]
+    public void given_index_whose_item_has_missing_parent_when_loaded_then_file_is_deleted_and_returns_false()
+    {
+        CorruptAndAssertDeleted(path =>
+        {
+            using var writer = new BinaryWriter(File.Create(path));
+            writer.Write("STIX"u8);
+            writer.Write(1);
+            writer.Write(Key);
+            writer.Write(@"C:\");
+            writer.Write((byte)ScanKind.Walk);
+            writer.Write(0L);
+            writer.Write(false);
+            writer.Write(2L);
+            WriteItem(writer, id: 1, parentId: 0, @"C:\", ItemFlags.Folder);
+            WriteItem(writer, id: 2, parentId: 99, "orphan.txt", ItemFlags.None);
+        });
+    }
+
+    [TestMethod]
+    public void given_index_with_bytes_after_last_item_when_loaded_then_file_is_deleted_and_returns_false()
+    {
+        CorruptAndAssertDeleted(path => File.AppendAllText(path, "junk"));
+    }
+
+    private static void WriteItem(BinaryWriter writer, ulong id, ulong parentId, string name, ItemFlags flags)
+    {
+        writer.Write(id);
+        writer.Write(parentId);
+        writer.Write(0UL);
+        writer.Write(name);
+        writer.Write(0L);
+        writer.Write(0L);
+        writer.Write(0L);
+        writer.Write((int)flags);
+    }
+
+    [TestMethod]
+    public void given_index_copied_to_another_keys_name_when_loaded_then_returns_false()
+    {
+        var store = CreateStore();
+        SaveSample(store);
+        File.Copy(IndexPath(Key), IndexPath("NTFS-OTHER"));
+
+        Assert.IsFalse(store.TryLoad("NTFS-OTHER", out _, out _));
+    }
+
+    [TestMethod]
+    public void given_index_held_open_by_another_process_when_loaded_then_returns_false_and_file_is_kept()
+    {
+        var store = CreateStore();
+        SaveSample(store);
+
+        bool loaded;
+        using (new FileStream(IndexPath(Key), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            loaded = store.TryLoad(Key, out _, out _);
+        }
+
+        Assert.IsFalse(loaded);
+        Assert.IsTrue(File.Exists(IndexPath(Key)));
+    }
+
+    [TestMethod]
+    public void given_folder_deleted_after_store_created_when_saved_and_cleaned_then_index_is_kept()
+    {
+        var store = CreateStore();
+        Directory.Delete(_folder);
+
+        SaveSample(store);
+        store.DeleteOlderThan(TimeSpan.FromDays(90));
+
+        Assert.AreEqual(Key, store.GetMostRecent());
+    }
+
+    [TestMethod]
+    public void given_folder_deleted_after_store_created_when_cleaned_then_nothing_throws()
+    {
+        var store = CreateStore();
+        Directory.Delete(_folder);
+
+        store.DeleteOlderThan(TimeSpan.FromDays(90));
+
+        Assert.IsNull(store.GetMostRecent());
+    }
+
     private void SaveAs(IndexStore store, string key) =>
         store.Save(Build(Sample), Header(null) with { IndexKey = key });
 

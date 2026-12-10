@@ -36,6 +36,7 @@ public sealed class IndexStore
     {
         var path = PathFor(header.IndexKey);
         var tempPath = Path.ChangeExtension(path, TempExtension);
+        Directory.CreateDirectory(_folder);
         try
         {
             using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize))
@@ -64,6 +65,8 @@ public sealed class IndexStore
                 writer.Write(count);
             }
 
+            // Stamp before the move (which keeps it), so a failure here can't leave a new Index behind a thrown Save.
+            File.SetLastWriteTimeUtc(tempPath, Now);
             File.Move(tempPath, path, overwrite: true);
         }
         catch
@@ -71,8 +74,6 @@ public sealed class IndexStore
             TryDelete(tempPath);
             throw;
         }
-
-        Touch(path);
     }
 
     /// <summary>Writes every Item depth-first from <paramref name="root"/>, parents before children.</summary>
@@ -108,8 +109,8 @@ public sealed class IndexStore
 
     /// <summary>
     /// Loads the Index for <paramref name="indexKey"/> and marks it as just used.
-    /// A file that can't be read (bad magic, unknown version, truncated or otherwise corrupt) is deleted.
-    /// Never throws.
+    /// A file whose contents are bad (bad magic, unknown version, another IndexKey, truncated or otherwise corrupt) is deleted;
+    /// a file that can't be opened (locked, access denied) is kept. Never throws.
     /// </summary>
     /// <returns>False when there is no readable Index for the key.</returns>
     public bool TryLoad(string indexKey, [NotNullWhen(true)] out ItemTree? tree, [NotNullWhen(true)] out IndexHeader? header)
@@ -117,6 +118,7 @@ public sealed class IndexStore
         tree = null;
         header = null;
         string path;
+        FileStream stream;
         try
         {
             path = PathFor(indexKey);
@@ -124,42 +126,52 @@ public sealed class IndexStore
             {
                 return false;
             }
+
+            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize);
         }
         catch (Exception)
         {
+            // Missing, locked by another process or not ours to read: the file itself may be fine, so keep it.
+            return false;
+        }
+
+        (ItemTree Tree, IndexHeader Header)? loaded;
+        try
+        {
+            using (stream)
+            using (var reader = new BinaryReader(stream, Encoding.UTF8))
+            {
+                loaded = Read(reader, indexKey);
+            }
+        }
+        catch (Exception)
+        {
+            // Truncated or corrupt (EndOfStreamException, IOException, duplicate Ids, ...).
+            loaded = null;
+        }
+
+        if (loaded is not { } result)
+        {
+            TryDelete(path);
             return false;
         }
 
         try
         {
-            (ItemTree Tree, IndexHeader Header)? loaded;
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize))
-            using (var reader = new BinaryReader(stream, Encoding.UTF8))
-            {
-                loaded = Read(reader);
-            }
-
-            if (loaded is { } result)
-            {
-                Touch(path);
-                (tree, header) = result;
-                return true;
-            }
+            File.SetLastWriteTimeUtc(path, Now);
         }
         catch (Exception)
         {
-            // Truncated or corrupt: treated like bad magic below.
+            // Best effort: the Index loaded fine, it just may be cleaned up sooner.
         }
 
-        tree = null;
-        header = null;
-        TryDelete(path);
-        return false;
+        (tree, header) = result;
+        return true;
     }
 
-    /// <summary>Reads a whole Index; null when the magic, version or header values are wrong.</summary>
+    /// <summary>Reads a whole Index; null when its header or Items don't add up.</summary>
     /// <exception cref="EndOfStreamException">The file is truncated.</exception>
-    private static (ItemTree Tree, IndexHeader Header)? Read(BinaryReader reader)
+    private static (ItemTree Tree, IndexHeader Header)? Read(BinaryReader reader, string expectedIndexKey)
     {
         Span<byte> magic = stackalloc byte[4];
         reader.BaseStream.ReadExactly(magic);
@@ -171,7 +183,7 @@ public sealed class IndexStore
         var indexKey = reader.ReadString();
         var scanRootPath = reader.ReadString();
         var scanKind = (ScanKind)reader.ReadByte();
-        if (!Enum.IsDefined(scanKind))
+        if (indexKey != expectedIndexKey || !Enum.IsDefined(scanKind))
         {
             return null;
         }
@@ -198,17 +210,50 @@ public sealed class IndexStore
             builder.Add(new ItemRecord(id, parentId, name, sizeOnDisk, logicalSize, lastModifiedUtc, flags, fileId));
         }
 
-        return (builder.Build(), new IndexHeader(indexKey, scanRootPath, scanKind, scannedAtUtc, journal, itemCount));
+        if (reader.BaseStream.Position != reader.BaseStream.Length)
+        {
+            return null;
+        }
+
+        // The builder leaves out Items whose parent never arrived; a sound Index has none.
+        var tree = builder.Build();
+        if (CountItems(tree.Root) != itemCount)
+        {
+            return null;
+        }
+
+        return (tree, new IndexHeader(indexKey, scanRootPath, scanKind, scannedAtUtc, journal, itemCount));
+    }
+
+    private static long CountItems(Item root)
+    {
+        long count = 0;
+        var stack = new Stack<Item>();
+        stack.Push(root);
+        while (stack.Count > 0)
+        {
+            var item = stack.Pop();
+            count++;
+            if (item.Children is { } children)
+            {
+                foreach (var child in children)
+                {
+                    stack.Push(child);
+                }
+            }
+        }
+
+        return count;
     }
 
     /// <summary>Deletes Indexes and leftover <c>.tmp</c> files whose last save or load is more than <paramref name="age"/> ago.</summary>
     public void DeleteOlderThan(TimeSpan age)
     {
-        var cutoff = _timeProvider.GetUtcNow().UtcDateTime - age;
-        foreach (var file in new DirectoryInfo(_folder).EnumerateFiles())
+        var cutoff = Now - age;
+        foreach (var file in EnumerateFiles())
         {
-            var isIndexFile = file.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)
-                || file.Name.EndsWith(TempExtension, StringComparison.OrdinalIgnoreCase);
+            var isIndexFile = file.Name.EndsWith(Extension, StringComparison.Ordinal)
+                || file.Name.EndsWith(TempExtension, StringComparison.Ordinal);
             if (isIndexFile && file.LastWriteTimeUtc < cutoff)
             {
                 TryDelete(file.FullName);
@@ -221,9 +266,9 @@ public sealed class IndexStore
     {
         string? mostRecentKey = null;
         var mostRecentTime = DateTime.MinValue;
-        foreach (var file in new DirectoryInfo(_folder).EnumerateFiles())
+        foreach (var file in EnumerateFiles())
         {
-            if (file.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)
+            if (file.Name.EndsWith(Extension, StringComparison.Ordinal)
                 && (mostRecentKey is null || file.LastWriteTimeUtc > mostRecentTime))
             {
                 mostRecentKey = file.Name[..^Extension.Length];
@@ -232,6 +277,12 @@ public sealed class IndexStore
         }
 
         return mostRecentKey;
+    }
+
+    private IEnumerable<FileInfo> EnumerateFiles()
+    {
+        var folder = new DirectoryInfo(_folder);
+        return folder.Exists ? folder.EnumerateFiles() : [];
     }
 
     private string PathFor(string indexKey)
@@ -244,7 +295,7 @@ public sealed class IndexStore
         return Path.Combine(_folder, indexKey + Extension);
     }
 
-    private void Touch(string path) => File.SetLastWriteTimeUtc(path, _timeProvider.GetUtcNow().UtcDateTime);
+    private DateTime Now => _timeProvider.GetUtcNow().UtcDateTime;
 
     private static void TryDelete(string path)
     {
