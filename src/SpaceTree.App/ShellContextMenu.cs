@@ -14,6 +14,9 @@ internal enum ShellMenuOutcome
     /// <summary>The menu was closed without choosing anything.</summary>
     Dismissed,
 
+    /// <summary>The app's own Show in tree item.</summary>
+    ShowInTree,
+
     /// <summary>The app's own Refresh item.</summary>
     Refresh,
 
@@ -39,6 +42,7 @@ internal static class ShellContextMenu
     private const int RefreshId = 1;
     private const int CopyPathId = 2;
     private const int RecycleId = 3;
+    private const int ShowInTreeId = 4;
 
     private const uint CMF_CANRENAME = 0x10;
     private const uint CMF_EXTENDEDVERBS = 0x100;
@@ -69,7 +73,7 @@ internal static class ShellContextMenu
     /// shows gives <see cref="ShellMenuOutcome.Unavailable"/>, so the caller can show the WPF menu; a failure while
     /// running a command is logged and counts as a command that ran.
     /// </summary>
-    public static ShellMenuOutcome Show(HwndSource window, IReadOnlyList<string> paths, int x, int y, bool extendedVerbs, bool recycleEnabled)
+    public static ShellMenuOutcome Show(HwndSource window, IReadOnlyList<string> paths, int x, int y, bool extendedVerbs, bool recycleEnabled, bool showRefresh = true, bool showInTree = false)
     {
         var pidls = new List<IntPtr>();
         var hmenu = IntPtr.Zero;
@@ -120,12 +124,13 @@ internal static class ShellContextMenu
             var hr = menu.QueryContextMenu(hmenu, 0, FirstShellId, LastShellId, CMF_CANRENAME | (extendedVerbs ? CMF_EXTENDEDVERBS : 0));
             Marshal.ThrowExceptionForHR(hr);
             RemoveDelete(menu, hmenu, hr & 0xFFFF);
-            InsertOwnItems(hmenu, recycleEnabled);
+            InsertOwnItems(hmenu, recycleEnabled, showRefresh, showInTree);
 
             var chosen = Track(window, menu2, menu3, hmenu, x, y);
             return chosen switch
             {
                 0 => ShellMenuOutcome.Dismissed,
+                ShowInTreeId => ShellMenuOutcome.ShowInTree,
                 RefreshId => ShellMenuOutcome.Refresh,
                 CopyPathId => ShellMenuOutcome.CopyPath,
                 RecycleId => ShellMenuOutcome.Recycle,
@@ -192,13 +197,23 @@ internal static class ShellContextMenu
         }
     }
 
-    /// <summary>The app's own items at the top (ids 1 to 3), then a separator.</summary>
-    private static void InsertOwnItems(IntPtr hmenu, bool recycleEnabled)
+    /// <summary>The app's own items at the top (ids 1 to 4), then a separator: Show in tree, Refresh, Copy path, Recycle….</summary>
+    private static void InsertOwnItems(IntPtr hmenu, bool recycleEnabled, bool showRefresh, bool showInTree)
     {
-        InsertMenuW(hmenu, 0, MF_BYPOSITION | MF_STRING, (UIntPtr)RefreshId, "&Refresh");
-        InsertMenuW(hmenu, 1, MF_BYPOSITION | MF_STRING, (UIntPtr)CopyPathId, "Copy &path");
-        InsertMenuW(hmenu, 2, MF_BYPOSITION | MF_STRING | (recycleEnabled ? 0 : MF_GRAYED), (UIntPtr)RecycleId, "Re&cycle…");
-        InsertMenuW(hmenu, 3, MF_BYPOSITION | MF_SEPARATOR, UIntPtr.Zero, null);
+        uint position = 0;
+        if (showInTree)
+        {
+            InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING, (UIntPtr)ShowInTreeId, "Show in &tree");
+        }
+
+        if (showRefresh)
+        {
+            InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING, (UIntPtr)RefreshId, "&Refresh");
+        }
+
+        InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING, (UIntPtr)CopyPathId, "Copy &path");
+        InsertMenuW(hmenu, position++, MF_BYPOSITION | MF_STRING | (recycleEnabled ? 0 : MF_GRAYED), (UIntPtr)RecycleId, "Re&cycle…");
+        InsertMenuW(hmenu, position, MF_BYPOSITION | MF_SEPARATOR, UIntPtr.Zero, null);
     }
 
     /// <summary>
