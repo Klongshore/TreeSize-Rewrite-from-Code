@@ -5,6 +5,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: [packaging-single-exe]  # TEMPORARY: verify the workflow before it reaches main; removed before merge
   workflow_dispatch:
 
 permissions:
