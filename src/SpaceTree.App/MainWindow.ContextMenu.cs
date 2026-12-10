@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using CommunityToolkit.Mvvm.Input;
 using SpaceTree.Core;
 using SpaceTree.Core.ViewModels;
@@ -149,25 +150,94 @@ public partial class MainWindow : IClipboard
         }
 
         menuViewModel.Target = target;
-        if (!fromKeyboard)
+        UIElement placementTarget = TreeGrid;
+        if (fromKeyboard)
         {
-            menu.PlacementTarget = TreeGrid;
-            menu.Placement = PlacementMode.MousePoint;
+            if (TreeGrid.ItemContainerGenerator.ContainerFromItem(target) is not DataGridRow container)
+            {
+                TreeGrid.ScrollIntoView(target);
+                TreeGrid.UpdateLayout();
+                container = (DataGridRow)TreeGrid.ItemContainerGenerator.ContainerFromItem(target);
+            }
+
+            placementTarget = (UIElement?)container ?? TreeGrid;
+        }
+
+        menu.PlacementTarget = placementTarget;
+        menu.Placement = fromKeyboard ? PlacementMode.Bottom : PlacementMode.MousePoint;
+
+        // The real Windows menu when the selection shares a parent folder; the WPF menu otherwise, or if it can't be built.
+        var paths = menuViewModel.TargetItems().Select(i => i.FullPath).ToList();
+        if (ShellMenuPolicy.SharedParent(paths) is not null && PresentationSource.FromVisual(this) is HwndSource window)
+        {
+            var (x, y) = fromKeyboard
+                ? ScreenPointBelow(placementTarget)
+                : ShellContextMenu.CursorPosition();
+            var extended = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            e.Handled = true;
+            // After this event: the Windows menu runs its own message loop, and its commands may open dialogs.
+            Dispatcher.BeginInvoke(() => ShowShellMenu(window, menuViewModel, paths, x, y, extended));
             return;
         }
 
-        if (TreeGrid.ItemContainerGenerator.ContainerFromItem(target) is not DataGridRow container)
+        if (!fromKeyboard)
         {
-            TreeGrid.ScrollIntoView(target);
-            TreeGrid.UpdateLayout();
-            container = (DataGridRow)TreeGrid.ItemContainerGenerator.ContainerFromItem(target);
+            return;
         }
 
         // Opened by hand, so it appears below the row rather than at the grid's corner.
         e.Handled = true;
-        menu.PlacementTarget = (UIElement?)container ?? TreeGrid;
-        menu.Placement = PlacementMode.Bottom;
         menu.IsOpen = true;
+    }
+
+    /// <summary>The screen point (device pixels) at the bottom left of <paramref name="element"/>.</summary>
+    private static (int X, int Y) ScreenPointBelow(UIElement element)
+    {
+        var height = (element as FrameworkElement)?.ActualHeight ?? 0;
+        var point = element.PointToScreen(new Point(0, height));
+        return ((int)point.X, (int)point.Y);
+    }
+
+    /// <summary>
+    /// Shows the real Windows menu with the app's own items on top and runs the choice. If the Windows menu can't be
+    /// built, the WPF menu from <see cref="ContextMenuViewModel"/> opens instead.
+    /// </summary>
+    private void ShowShellMenu(HwndSource window, ContextMenuViewModel menuViewModel, IReadOnlyList<string> paths, int x, int y, bool extended)
+    {
+        menuViewModel.Target ??= ViewModel?.SelectedRow;
+        var outcome = ShellContextMenu.Show(window, paths, x, y, extended, menuViewModel.RecycleCommand.CanExecute(null));
+        switch (outcome)
+        {
+            case ShellMenuOutcome.Unavailable:
+                TreeGrid.ContextMenu.IsOpen = true;
+                break;
+            case ShellMenuOutcome.Refresh:
+                menuViewModel.RefreshCommand.Execute(null);
+                break;
+            case ShellMenuOutcome.CopyPath:
+                menuViewModel.CopyPathCommand.Execute(null);
+                break;
+            case ShellMenuOutcome.Recycle:
+                menuViewModel.RecycleCommand.Execute(null);
+                break;
+            case ShellMenuOutcome.ShellCommandRan:
+                RefreshAfterShellCommand(paths);
+                break;
+        }
+    }
+
+    /// <summary>After a Windows menu command (Rename, a move by an extension, …) the parent folders are Refreshed.</summary>
+    private async void RefreshAfterShellCommand(IReadOnlyList<string> paths)
+    {
+        if (ViewModel is not { } view)
+        {
+            return;
+        }
+
+        foreach (var folder in ShellMenuPolicy.RefreshTargets(paths))
+        {
+            await view.RefreshFolderAsync(folder);
+        }
     }
 
     /// <summary>After a Refresh the rows are rebuilt: scroll back to the row that was at the top.</summary>
