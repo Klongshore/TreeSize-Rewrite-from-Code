@@ -84,6 +84,10 @@ _Avoid_: Extension (in UI text), format, kind, category
 The files below the Scan Root ranked by Size on Disk, whatever folder they are in.
 _Avoid_: Top files, biggest files, hogs
 
+**Treemap**:
+A picture of the tree in which every Item is a box whose area is its Size on Disk, nested inside its folder's box.
+_Avoid_: Map, heat map, block view
+
 ### Actions
 
 **Recycle**:
