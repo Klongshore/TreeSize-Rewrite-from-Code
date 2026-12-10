@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using SpaceTree.Core;
 using SpaceTree.Core.ViewModels;
@@ -30,6 +31,9 @@ public partial class MainWindow : Window
         Title = AppInfo.Name;
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
+
+        // Each new view model starts in its own sort order (Size on Disk descending): show its arrow.
+        TreeGrid.DataContextChanged += (_, _) => ShowSortArrow();
 
         Loaded += (_, _) =>
         {
@@ -155,6 +159,31 @@ public partial class MainWindow : Window
     }
 
     private void Cancel_Click(object sender, RoutedEventArgs e) => ViewModel?.CancelScan();
+
+    /// <summary>Sorts the tree in the view model instead of the grid, which would sort the flattened rows as one list.</summary>
+    private void TreeGrid_Sorting(object sender, DataGridSortingEventArgs e)
+    {
+        e.Handled = true;
+        if (ViewModel is not { } tree || !Enum.TryParse<SortColumn>(e.Column.SortMemberPath, out var column))
+        {
+            return;
+        }
+
+        tree.SortBy(column);
+        ShowSortArrow();
+    }
+
+    /// <summary>Shows the sort arrow on the view model's sort column only.</summary>
+    private void ShowSortArrow()
+    {
+        var tree = ViewModel;
+        foreach (var gridColumn in TreeGrid.Columns)
+        {
+            gridColumn.SortDirection = tree is not null && gridColumn.SortMemberPath == tree.SortColumn.ToString()
+                ? tree.SortDirection == SortDirection.Ascending ? ListSortDirection.Ascending : ListSortDirection.Descending
+                : null;
+        }
+    }
 
     private void ExpandToggle_Click(object sender, RoutedEventArgs e)
     {
