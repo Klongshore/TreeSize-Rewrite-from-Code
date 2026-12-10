@@ -12,22 +12,30 @@ public partial class App : Application
         // --self-test: prove the published .exe starts and Core works, without showing a window. CI checks the exit code.
         if (e.Args.Contains("--self-test", StringComparer.OrdinalIgnoreCase))
         {
-            Shutdown(RunSelfTest());
+            // The generated Main ignores Run()'s return value, so set the process exit code explicitly.
+            Environment.ExitCode = RunSelfTest();
+            Shutdown(Environment.ExitCode);
             return;
         }
 
         new MainWindow().Show();
     }
 
+    /// <summary>Writes the tree to stdout, or the exception to stderr, for whoever redirected them (CI does).</summary>
     private static int RunSelfTest()
     {
         try
         {
-            SelfTest.Run();
+            foreach (var line in SelfTest.Run())
+            {
+                Console.Out.WriteLine(line);
+            }
+
             return 0;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Console.Error.WriteLine(ex);
             return 1;
         }
     }

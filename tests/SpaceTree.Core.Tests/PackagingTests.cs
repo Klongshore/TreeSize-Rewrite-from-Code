@@ -73,8 +73,11 @@ public sealed class PackagingTests
         StringAssert.Contains(workflow, "if: startsWith(github.ref, 'refs/tags/v')");
     }
 
-    /// <summary>The name as a word of its own, not as the first part of a dotted project or namespace name such as SpaceTree.Core.</summary>
-    private static readonly Regex StandaloneName = new($@"(?<![\w.]){Regex.Escape(AppInfo.Name)}(?![\w.])");
+    /// <summary>
+    /// The name as a word of its own, so also "SpaceTree.exe", but not as the first part of a project or namespace
+    /// name such as SpaceTree.Core (a capitalised segment follows) or of the solution file.
+    /// </summary>
+    private static readonly Regex StandaloneName = new($@"(?<![\w.]){Regex.Escape(AppInfo.Name)}(?!\w|\.[A-Z]|\.slnx\b)");
 
     private static bool IsBuildOutput(string path) =>
         path.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj");

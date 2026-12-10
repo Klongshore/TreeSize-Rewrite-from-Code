@@ -11,8 +11,23 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  test:
     runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build SpaceTree.slnx --configuration Release
+      - name: Test
+        run: dotnet test SpaceTree.slnx --configuration Release --no-build --filter "TestCategory!=NtfsVolume&TestCategory!=Performance"
+
+  publish:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 30
     strategy:
       matrix:
         rid: [win-x64, win-arm64]
@@ -32,7 +47,8 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
-          $version = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME.TrimStart('v') } else { '0.0.0-dev' }
+          $version = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME.Substring(1) } else { '0.0.0-dev' }
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Tag '$env:REF_NAME' isn't v<major>.<minor>.<patch>[-prerelease]." }
           $appName = dotnet msbuild $env:PROJECT -getProperty:AssemblyName
           if ($LASTEXITCODE -ne 0 -or -not $appName) { throw 'Could not read AssemblyName.' }
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -68,10 +84,20 @@ jobs:
         env:
           EXE: ${{ steps.names.outputs.exe }}
         run: |
-          $alone = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'alone')
+          $alone = Join-Path $env:RUNNER_TEMP 'alone'
+          New-Item -ItemType Directory $alone | Out-Null
           Copy-Item "out/$env:RID/$env:EXE" $alone
-          # A WinExe doesn't block the shell, so wait for it explicitly.
-          $process = Start-Process -FilePath (Join-Path $alone $env:EXE) -ArgumentList '--self-test' -Wait -PassThru
+          # A WinExe doesn't block the shell, so start it as a process and wait, with a limit in case it hangs on a dialog.
+          $start = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $alone $env:EXE), '--self-test')
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          $process = [System.Diagnostics.Process]::Start($start)
+          $stdout = $process.StandardOutput.ReadToEndAsync()
+          $stderr = $process.StandardError.ReadToEndAsync()
+          if (-not $process.WaitForExit(120000)) { $process.Kill($true); throw '--self-test did not exit within 2 minutes.' }
+          Write-Host $stdout.Result
+          Write-Host $stderr.Result
           Write-Host "Exit code: $($process.ExitCode)"
           if ($process.ExitCode -ne 0) { throw "--self-test exited with $($process.ExitCode)." }
 

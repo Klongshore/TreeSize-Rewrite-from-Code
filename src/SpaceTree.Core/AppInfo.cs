@@ -6,9 +6,16 @@ namespace SpaceTree.Core;
 public static class AppInfo
 {
     /// <summary>The product name, read from the AppName assembly metadata the build stamps on this assembly.</summary>
-    public static string Name { get; } =
-        typeof(AppInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AppName").Value
-        ?? throw new InvalidOperationException("The AppName MSBuild property is empty.");
+    public static string Name { get; } = ReadName();
+
+    private static string ReadName()
+    {
+        var name = typeof(AppInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(a => a.Key == "AppName")?.Value;
+        return string.IsNullOrWhiteSpace(name)
+            ? throw new InvalidOperationException("The AppName MSBuild property (Directory.Build.props) is missing or empty.")
+            : name;
+    }
 
     /// <summary>The version to show people: the informational version without build metadata (the "+commit" suffix).</summary>
     public static string DisplayVersion(string? informationalVersion)
