@@ -154,4 +154,21 @@ public sealed class SettingsStoreTests
 
         Assert.IsEmpty(new SettingsStore(_folder).Load().OpenVolumes);
     }
+
+    [TestMethod]
+    public void given_a_numeric_enum_when_loaded_then_it_is_treated_as_corrupt()
+    {
+        WriteRaw("""{ "PaneTab": 99 }""");
+
+        Assert.AreEqual(new AppSettings(), new SettingsStore(_folder).Load());
+        Assert.IsTrue(File.Exists(SettingsFile + ".bad"));
+    }
+
+    [TestMethod]
+    public void given_a_folder_where_the_file_should_be_when_loaded_then_defaults_are_returned()
+    {
+        Directory.CreateDirectory(SettingsFile);
+
+        Assert.AreEqual(new AppSettings(), new SettingsStore(_folder).Load());
+    }
 }

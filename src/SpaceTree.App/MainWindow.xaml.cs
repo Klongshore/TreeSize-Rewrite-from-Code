@@ -97,8 +97,9 @@ public partial class MainWindow : Window
         PaneSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         SplitterColumn.Width = visible ? SplitterWidth : new GridLength(0);
         PaneColumn.MinWidth = visible ? 100 : 0;
-        PaneColumn.Width = visible && PaneHost.ActualWidth > 0
-            ? new GridLength(_pane.WidthFraction * PaneHost.ActualWidth)
+        var available = PaneHost.ActualWidth - SplitterWidth.Value;
+        PaneColumn.Width = visible && available > 0
+            ? new GridLength(Math.Clamp(_pane.WidthFraction * available, PaneColumn.MinWidth, Math.Max(PaneColumn.MinWidth, available - TreeColumn.MinWidth)))
             : new GridLength(0);
     }
 
@@ -117,9 +118,10 @@ public partial class MainWindow : Window
     /// <summary>The user dragged the splitter: remember the pane's new share of the width.</summary>
     private void PaneSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
     {
-        if (PaneHost.ActualWidth > 0)
+        var available = PaneHost.ActualWidth - SplitterWidth.Value;
+        if (available > 0)
         {
-            _pane.WidthFraction = PaneColumn.ActualWidth / PaneHost.ActualWidth;
+            _pane.WidthFraction = PaneColumn.ActualWidth / available;
         }
     }
 

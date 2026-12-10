@@ -81,7 +81,7 @@
         </TextBlock>
         <Grid x:Name="PaneHost">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MinWidth="200" />
+            <ColumnDefinition x:Name="TreeColumn" Width="*" MinWidth="200" />
             <ColumnDefinition x:Name="SplitterColumn" Width="0" />
             <ColumnDefinition x:Name="PaneColumn" Width="0" />
         </Grid.ColumnDefinitions>

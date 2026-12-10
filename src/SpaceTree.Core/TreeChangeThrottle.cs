@@ -4,7 +4,7 @@ namespace SpaceTree.Core;
 /// Limits how often a view recomputes after <see cref="ViewModels.TreeViewModel.TreeChanged"/>: <see cref="Request"/> runs the
 /// action at once when <c>minInterval</c> has passed since the last run, else schedules one run for when the interval ends.
 /// Requests that arrive while a run is scheduled are merged into it. A scheduled run happens on a timer thread, so an action
-/// that touches UI state must marshal to the UI thread itself.
+/// that touches UI state must marshal to the UI thread itself, must be safe to run while a request runs it inline, and must not throw.
 /// </summary>
 public sealed class TreeChangeThrottle : IDisposable
 {

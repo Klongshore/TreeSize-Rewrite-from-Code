@@ -12,7 +12,7 @@ public sealed class SettingsStore(string folder)
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new JsonStringEnumConverter(allowIntegerValues: false) },
     };
 
     private string FilePath => Path.Combine(folder, "settings.json");
@@ -36,6 +36,11 @@ public sealed class SettingsStore(string folder)
         {
             return new AppSettings();
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Locked or unreadable: run with the defaults rather than not start.
+            return new AppSettings();
+        }
 
         AppSettings? settings;
         try
@@ -44,7 +49,15 @@ public sealed class SettingsStore(string folder)
         }
         catch (JsonException)
         {
-            File.Move(FilePath, FilePath + ".bad", overwrite: true);
+            try
+            {
+                File.Move(FilePath, FilePath + ".bad", overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Can't set it aside: the defaults still apply, and the next Save replaces the file.
+            }
+
             return new AppSettings();
         }
 
