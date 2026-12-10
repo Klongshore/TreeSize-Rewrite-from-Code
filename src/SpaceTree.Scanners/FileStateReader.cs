@@ -103,9 +103,10 @@ internal sealed class FileStateReader(SafeFileHandle volume, NtfsVolumeData data
 
         var bytes = _buffer.AsSpan(OutputHeaderLength, (int)length);
 
-        // Whether the driver applies the update-sequence fixups before it returns the record isn't documented, so decide
-        // per record: they are applied only when every sector end still holds the update sequence number, as in a record
-        // read straight from disk. (<see cref="LastRecordNeededFixups"/> records what was seen, for the NtfsVolume test to log.)
+        // Confirmed on the CI test VHDX (NtfsFixtureCatchUpTests logs it): FSCTL_GET_NTFS_FILE_RECORD returns the record with
+        // the update-sequence fixups already applied, so the sector ends hold real data, not the update sequence number.
+        // That isn't documented, so each record is still checked: fixups are applied only when every sector end holds the
+        // update sequence number, as in a record read straight from disk.
         var needsFixups = MftRecordParser.NeedsFixups(bytes, MftRecordParser.UpdateSequenceStride);
         LastRecordNeededFixups = needsFixups;
         if (!MftRecordParser.TryParse(bytes, MftRecordParser.UpdateSequenceStride, number, fixupsApplied: !needsFixups, out var record))
