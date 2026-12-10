@@ -312,6 +312,43 @@ public sealed class MftRecordParserTests
         Assert.IsNull(parsed.DataRuns);
     }
 
+    [TestMethod]
+    public void given_record_zero_when_parsed_then_its_start_vcn_zero_piece_is_an_mft_data_piece()
+    {
+        byte[] runs = [0x11, 0x08, 0x10, 0x00];
+        var parsed = Parse(new MftRecordBuilder().AddNonResidentData(allocatedSize: 8192, dataSize: 8192, dataRuns: runs), recordNumber: 0);
+
+        Assert.HasCount(1, parsed.MftDataPieces);
+        Assert.AreEqual(0L, parsed.MftDataPieces[0].StartVcn);
+        CollectionAssert.AreEqual(new[] { new DataRun(0x10, 8) }, DataRunDecoder.Decode(parsed.MftDataPieces[0].Runs).ToArray());
+    }
+
+    [TestMethod]
+    public void given_extension_record_of_record_zero_when_parsed_then_its_later_data_piece_is_an_mft_data_piece()
+    {
+        byte[] runs = [0x21, 0x10, 0x00, 0x20, 0x00];
+        var builder = new MftRecordBuilder()
+            .WithBaseRecord((1UL << 48) | 0)
+            .AddNonResidentData(allocatedSize: 0, dataSize: 0, startVcn: 0x40, dataRuns: runs);
+
+        var parsed = Parse(builder, recordNumber: 17);
+
+        Assert.HasCount(1, parsed.MftDataPieces);
+        Assert.AreEqual(0x40L, parsed.MftDataPieces[0].StartVcn);
+        CollectionAssert.AreEqual(new[] { new DataRun(0x2000, 0x10) }, DataRunDecoder.Decode(parsed.MftDataPieces[0].Runs).ToArray());
+        Assert.IsFalse(parsed.HasData);
+    }
+
+    [TestMethod]
+    public void given_extension_record_of_another_file_when_parsed_then_it_has_no_mft_data_pieces()
+    {
+        var builder = new MftRecordBuilder()
+            .WithBaseRecord((1UL << 48) | 99)
+            .AddNonResidentData(allocatedSize: 0, dataSize: 0, startVcn: 0x40);
+
+        Assert.IsEmpty(Parse(builder, recordNumber: 17).MftDataPieces);
+    }
+
     // --- $REPARSE_POINT and $ATTRIBUTE_LIST ---
 
     [TestMethod]

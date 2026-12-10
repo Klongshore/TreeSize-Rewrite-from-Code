@@ -33,6 +33,9 @@ public static class MftRecordParser
     /// </summary>
     public const int UpdateSequenceStride = 512;
 
+    /// <summary>The low 48 bits of a file reference: the record number.</summary>
+    public const ulong RecordNumberMask = 0x0000_FFFF_FFFF_FFFF;
+
     /// <summary>
     /// Validates the <c>FILE</c> signature, applies the update-sequence fixups to a copy of
     /// <paramref name="record"/>, and reads the header and attributes.
@@ -61,7 +64,12 @@ public static class MftRecordParser
         }
 
         var flags = BinaryPrimitives.ReadUInt16LittleEndian(copy[0x16..]);
-        var builder = new RecordBuilder(recordNumber);
+        var baseRecordReference = BinaryPrimitives.ReadUInt64LittleEndian(copy[0x20..]);
+        var builder = new RecordBuilder(recordNumber)
+        {
+            // $MFT itself, or one of its extension records: their $DATA runs locate the MFT.
+            DescribesMft = recordNumber == 0 || (baseRecordReference != 0 && (baseRecordReference & RecordNumberMask) == 0),
+        };
         if (!TryReadAttributes(copy, recordNumber, builder))
         {
             return false;
@@ -71,7 +79,7 @@ public static class MftRecordParser
             sequenceNumber: BinaryPrimitives.ReadUInt16LittleEndian(copy[0x10..]),
             inUse: (flags & 0x1) != 0,
             isDirectory: (flags & 0x2) != 0,
-            baseRecordReference: BinaryPrimitives.ReadUInt64LittleEndian(copy[0x20..]));
+            baseRecordReference: baseRecordReference);
         return true;
     }
 
@@ -264,7 +272,24 @@ public static class MftRecordParser
             return false;
         }
 
-        if (BinaryPrimitives.ReadUInt64LittleEndian(attribute[0x10..]) != 0)
+        var startVcn = BinaryPrimitives.ReadUInt64LittleEndian(attribute[0x10..]);
+        if (builder.DescribesMft)
+        {
+            int runsOffset = BinaryPrimitives.ReadUInt16LittleEndian(attribute[0x20..]);
+            if (runsOffset < headerLength || runsOffset > attribute.Length || startVcn > long.MaxValue)
+            {
+                return false;
+            }
+
+            var runs = attribute[runsOffset..].ToArray();
+            builder.MftDataPieces.Add(new MftDataPiece((long)startVcn, runs));
+            if (startVcn == 0 && recordNumber == 0)
+            {
+                builder.DataRuns = runs;
+            }
+        }
+
+        if (startVcn != 0)
         {
             return true;  // a later piece of a $DATA split across extension records; the StartVcn 0 piece has the sizes
         }
@@ -278,18 +303,6 @@ public static class MftRecordParser
         }
 
         builder.SetData(logicalSize: (long)dataSize, sizeOnDisk: (long)sizeOnDisk, flags);
-
-        if (recordNumber == 0)
-        {
-            int runsOffset = BinaryPrimitives.ReadUInt16LittleEndian(attribute[0x20..]);
-            if (runsOffset < headerLength || runsOffset > attribute.Length)
-            {
-                return false;
-            }
-
-            builder.DataRuns = attribute[runsOffset..].ToArray();
-        }
-
         return true;
     }
 
@@ -301,6 +314,8 @@ public static class MftRecordParser
         public bool HasAttributeList;
         public uint ReparseTag;
         public byte[]? DataRuns;
+        public bool DescribesMft;
+        public readonly List<MftDataPiece> MftDataPieces = [];
         private long _logicalSize;
         private long _sizeOnDisk;
         private bool _hasData;
@@ -332,6 +347,7 @@ public static class MftRecordParser
             ReparseTag = ReparseTag,
             HasAttributeList = HasAttributeList,
             DataRuns = DataRuns,
+            MftDataPieces = MftDataPieces.Count == 0 ? [] : MftDataPieces,
         };
     }
 }

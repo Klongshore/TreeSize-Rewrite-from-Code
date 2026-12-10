@@ -55,4 +55,16 @@ public sealed class ParsedRecord
     /// extension records, and these runs cover only the start of the MFT.
     /// </summary>
     public byte[]? DataRuns { get; init; }
+
+    /// <summary>
+    /// Every piece of the unnamed non-resident <c>$DATA</c> held by record 0 (<c>$MFT</c>) or by one of its extension
+    /// records (a heavily fragmented MFT keeps its later runs there). Together they map the whole MFT. Empty for every
+    /// other record.
+    /// </summary>
+    public IReadOnlyList<MftDataPiece> MftDataPieces { get; init; } = [];
 }
+
+/// <summary>One piece of the <c>$MFT</c>'s <c>$DATA</c> run list.</summary>
+/// <param name="StartVcn">The first cluster of the MFT (virtual cluster number) these runs describe.</param>
+/// <param name="Runs">Data-run bytes; decode with <see cref="DataRunDecoder"/>.</param>
+public readonly record struct MftDataPiece(long StartVcn, byte[] Runs);
