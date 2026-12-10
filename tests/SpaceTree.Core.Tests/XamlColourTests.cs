@@ -38,7 +38,12 @@ public sealed partial class XamlColourTests
     [DataRow("<Border BorderBrush=\"Black\" />")]
     [DataRow("<Style><Setter Property=\"BorderBrush\" Value=\"Black\" /></Style>")]
     [DataRow("<Style><Setter Property=\"Background\" Value=\"#fff\" /></Style>")]
-    [DataRow("<TextBlock Tag=\"#fff\" />")]
+    [DataRow("<TextBlock Foreground=\"{x:Static Brushes.Black}\" />")]
+    [DataRow("<TextBlock Foreground=\"{StaticResource TextFillColorPrimaryBrush}\" />")]
+    [DataRow("<SolidColorBrush>Red</SolidColorBrush>")]
+    [DataRow("<Color>#FF0000</Color>")]
+    [DataRow("<Border><Border.Background>Red</Border.Background></Border>")]
+    [DataRow("<Style><Setter Property=\"Foreground\"><Setter.Value>Red</Setter.Value></Setter></Style>")]
     public void given_xaml_with_a_literal_colour_when_searched_then_it_is_found(string xaml)
     {
         Assert.AreEqual(1, HardCodedColours(XDocument.Parse(xaml)).Count());
@@ -50,6 +55,10 @@ public sealed partial class XamlColourTests
     [DataRow("<Style><Setter Property=\"Foreground\" Value=\"{DynamicResource TextFillColorSecondaryBrush}\" /></Style>")]
     [DataRow("<Style><Setter Property=\"Margin\" Value=\"0,0,6,0\" /></Style>")]
     [DataRow("<Button Content=\"Scan Volume\" Padding=\"12,4\" />")]
+    [DataRow("<TextBlock Text=\"#100\" />")]
+    [DataRow("<Border Background=\"{TemplateBinding Background}\" />")]
+    [DataRow("<Border Background=\"{Binding Brush}\" />")]
+    [DataRow("<Border><Border.Background><SolidColorBrush Color=\"{DynamicResource SystemAccentColor}\" /></Border.Background></Border>")]
     public void given_xaml_using_theme_resources_when_searched_then_nothing_is_found(string xaml)
     {
         Assert.AreEqual(0, HardCodedColours(XDocument.Parse(xaml)).Count());
@@ -57,41 +66,47 @@ public sealed partial class XamlColourTests
 
     private static IEnumerable<string> AppXamlFiles()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "SpaceTree.slnx")))
-        {
-            dir = dir.Parent;
-        }
-
-        Assert.IsNotNull(dir, "Repository root (SpaceTree.slnx) not found above the test output folder.");
-        var appDir = Path.Combine(dir.FullName, "src", "SpaceTree.App");
+        var appDir = Path.Combine(RepoRoot.Path, "src", "SpaceTree.App");
         var sep = Path.DirectorySeparatorChar;
         return Directory.EnumerateFiles(appDir, "*.xaml", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{sep}obj{sep}") && !file.Contains($"{sep}bin{sep}"));
     }
 
-    /// <summary>Attribute values, and Setter values of colour properties, that are literal colours.</summary>
+    /// <summary>
+    /// Colour properties set to anything but a live theme resource, a binding or Transparent: in attributes,
+    /// Setters, property elements (<c>&lt;Border.Background&gt;Red&lt;/Border.Background&gt;</c>) and
+    /// Color/SolidColorBrush element text.
+    /// </summary>
     private static IEnumerable<string> HardCodedColours(XDocument doc)
     {
         foreach (var element in doc.Descendants())
         {
+            var elementName = element.Name.LocalName;
             foreach (var attribute in element.Attributes())
             {
                 var name = attribute.Name.LocalName;
-                if (HexColour().IsMatch(attribute.Value) || (IsColourProperty(name) && IsLiteral(attribute.Value)))
+                if (IsColourProperty(name) && !IsThemeSafe(attribute.Value))
                 {
-                    yield return $"<{element.Name.LocalName} {name}=\"{attribute.Value}\">";
+                    yield return $"<{elementName} {name}=\"{attribute.Value}\">";
                 }
             }
 
-            if (element.Name.LocalName == "Setter"
+            if (elementName == "Setter"
                 && element.Attribute("Property")?.Value is { } property
                 && IsColourProperty(property)
                 && element.Attribute("Value")?.Value is { } value
-                && IsLiteral(value)
-                && !HexColour().IsMatch(value))
+                && !IsThemeSafe(value))
             {
                 yield return $"<Setter Property=\"{property}\" Value=\"{value}\">";
+            }
+
+            var colourText = !element.HasElements && !string.IsNullOrWhiteSpace(element.Value)
+                && (elementName is "Color" or "SolidColorBrush"
+                    || (elementName.Contains('.') && IsColourProperty(elementName))
+                    || (elementName == "Setter.Value" && element.Parent?.Attribute("Property")?.Value is { } setterProperty && IsColourProperty(setterProperty)));
+            if (colourText && !IsThemeSafe(element.Value))
+            {
+                yield return $"<{elementName}>{element.Value.Trim()}</{elementName}>";
             }
         }
     }
@@ -103,10 +118,13 @@ public sealed partial class XamlColourTests
             || property.EndsWith("Brush", StringComparison.Ordinal);
     }
 
-    /// <summary>A value that isn't a markup extension. Transparent has no colour, so it reads in both modes.</summary>
-    private static bool IsLiteral(string value) =>
-        !value.TrimStart().StartsWith('{') && value.Trim() != "Transparent";
+    /// <summary>
+    /// Values that follow a live app mode change: DynamicResource, a binding (the source decides), or Transparent,
+    /// which has no colour. StaticResource and x:Static don't update, so they count as hard-coded.
+    /// </summary>
+    private static bool IsThemeSafe(string value) =>
+        ThemeSafe().IsMatch(value) || value.Trim() == "Transparent";
 
-    [GeneratedRegex(@"^\s*#[0-9A-Fa-f]{3,8}\s*$")]
-    private static partial Regex HexColour();
+    [GeneratedRegex(@"^\s*\{\s*(DynamicResource|Binding|TemplateBinding)\b")]
+    private static partial Regex ThemeSafe();
 }
