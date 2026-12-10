@@ -14,12 +14,14 @@ public static partial class NtfsFixture
 {
     public const string VolumeVariable = "SPACETREE_TEST_VOLUME";
     public const string FolderName = "fixture";
+    public const string VolumeLabel = "STTEST";
 
     private static readonly SecurityIdentifier Everyone = new(WellKnownSidType.WorldSid, null);
 
     /// <summary>
     /// Deletes and recreates the fixture folder, so it can run any number of times on the same Volume.
-    /// Calls <see cref="Assert.Inconclusive(string)"/> when no test Volume is configured.
+    /// Calls <see cref="Assert.Inconclusive(string)"/> when no test Volume is configured (fails instead on GitHub Actions,
+    /// so CI can't go green without running these tests), and refuses any Volume not labelled <see cref="VolumeLabel"/>.
     /// </summary>
     /// <returns>The fixture folder's full path, e.g. <c>T:\fixture</c>.</returns>
     public static string Build()
@@ -27,10 +29,24 @@ public static partial class NtfsFixture
         var volume = Environment.GetEnvironmentVariable(VolumeVariable);
         if (string.IsNullOrWhiteSpace(volume))
         {
-            Assert.Inconclusive($"{VolumeVariable} is not set; NtfsVolume tests need a test NTFS Volume (see the Windows CI job).");
+            var message = $"{VolumeVariable} is not set; NtfsVolume tests need a test NTFS Volume (see the Windows CI job).";
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+            {
+                Assert.Fail(message);
+            }
+
+            Assert.Inconclusive(message);
         }
 
-        var root = Path.Combine(volume, FolderName);
+        // "T:" alone would mean T:'s current directory, so always work from the Volume's root.
+        var volumeRoot = Path.GetFullPath(volume.TrimEnd('\\') + @"\");
+        var label = new DriveInfo(volumeRoot).VolumeLabel;
+        if (label != VolumeLabel)
+        {
+            Assert.Fail($"{VolumeVariable}={volume} is labelled \"{label}\", not \"{VolumeLabel}\"; refusing to delete its {FolderName} folder.");
+        }
+
+        var root = Path.Combine(volumeRoot, FolderName);
         Delete(root);
         Create(root);
         return root;
@@ -114,7 +130,10 @@ public static partial class NtfsFixture
     /// <summary>A file of <see cref="FixtureLayout.SparseFileSize"/> bytes with only the first 64 KB allocated.</summary>
     private static void CreateSparseFile(string path)
     {
-        using (var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+        // Mark the file sparse while it is still empty, so extending it never allocates the full 100 MB.
+        File.WriteAllBytes(path, []);
+        Run("fsutil.exe", $"sparse setflag \"{path}\"");
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write))
         {
             var written = new byte[FixtureLayout.SparseFileWrittenBytes];
             Array.Fill(written, (byte)0xAB);
@@ -122,7 +141,6 @@ public static partial class NtfsFixture
             stream.SetLength(FixtureLayout.SparseFileSize);
         }
 
-        Run("fsutil.exe", $"sparse setflag \"{path}\"");
         var rest = FixtureLayout.SparseFileSize - FixtureLayout.SparseFileWrittenBytes;
         Run("fsutil.exe", $"sparse setrange \"{path}\" {FixtureLayout.SparseFileWrittenBytes} {rest}");
     }
