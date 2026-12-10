@@ -26,6 +26,18 @@ public static partial class NtfsFixture
     /// <returns>The fixture folder's full path, e.g. <c>T:\fixture</c>.</returns>
     public static string Build()
     {
+        var root = Path.Combine(VolumeRoot(), FolderName);
+        Delete(root);
+        Create(root);
+        return root;
+    }
+
+    /// <summary>
+    /// The test Volume's root, e.g. <c>T:\</c>. Calls <see cref="Assert.Inconclusive(string)"/> when no test Volume is
+    /// configured (fails instead on GitHub Actions), and fails for any Volume not labelled <see cref="VolumeLabel"/>.
+    /// </summary>
+    public static string VolumeRoot()
+    {
         var volume = Environment.GetEnvironmentVariable(VolumeVariable);
         if (string.IsNullOrWhiteSpace(volume))
         {
@@ -43,13 +55,10 @@ public static partial class NtfsFixture
         var label = new DriveInfo(volumeRoot).VolumeLabel;
         if (label != VolumeLabel)
         {
-            Assert.Fail($"{VolumeVariable}={volume} is labelled \"{label}\", not \"{VolumeLabel}\"; refusing to delete its {FolderName} folder.");
+            Assert.Fail($"{VolumeVariable}={volume} is labelled \"{label}\", not \"{VolumeLabel}\"; refusing to write to it.");
         }
 
-        var root = Path.Combine(volumeRoot, FolderName);
-        Delete(root);
-        Create(root);
-        return root;
+        return volumeRoot;
     }
 
     private static void Delete(string root)

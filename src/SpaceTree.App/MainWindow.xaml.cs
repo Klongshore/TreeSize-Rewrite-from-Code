@@ -10,7 +10,7 @@ namespace SpaceTree.App;
 
 public partial class MainWindow : Window
 {
-    private readonly IScanner _scanner = new WalkScanner();
+    private readonly bool _isAdministrator = ScannerChoice.IsAdministrator();
     private readonly IVolumeProvider _volumes = new WindowsVolumeProvider();
     private readonly SingleScan _scans = new();
     private VolumePickerViewModel? _picker;
@@ -109,7 +109,9 @@ public partial class MainWindow : Window
     {
         var sink = new ConcurrentQueueItemSink();
         var stopwatch = Stopwatch.StartNew();
-        var outcome = await _scanner.ScanAsync(root, sink, progress: null, ct);
+        // Fast Scan when running as administrator on NTFS, otherwise Walk Scan (#29 moves this choice into Core).
+        var scanner = ScannerChoice.For(root.Volume, _isAdministrator);
+        var outcome = await scanner.ScanAsync(root, sink, progress: null, ct);
         if (!outcome.Completed || ct.IsCancellationRequested)
         {
             return null;

@@ -57,6 +57,25 @@ jobs:
         with:
           global-json-file: global.json
       - name: Build
-        run: dotnet build tests/SpaceTree.Core.Tests/SpaceTree.Core.Tests.csproj --configuration Release
+        run: |
+          dotnet build tests/SpaceTree.Core.Tests/SpaceTree.Core.Tests.csproj --configuration Release
+          dotnet build tests/SpaceTree.Scanners.Tests/SpaceTree.Scanners.Tests.csproj --configuration Release
       - name: Test Performance
         run: dotnet test tests/SpaceTree.Core.Tests/SpaceTree.Core.Tests.csproj --configuration Release --no-build --filter "TestCategory=Performance" --logger "console;verbosity=detailed"
+      - name: Create test NTFS Volume
+        shell: pwsh
+        run: |
+          $vhdx = Join-Path $env:RUNNER_TEMP 'sttest.vhdx'
+          $script = Join-Path $env:RUNNER_TEMP 'sttest-diskpart.txt'
+          @(
+            "create vdisk file=`"$vhdx`" maximum=2048 type=expandable"
+            'attach vdisk'
+            'create partition primary'
+            'format fs=ntfs quick label=STTEST'
+            'assign letter=T'
+          ) | Set-Content -Path $script -Encoding ascii
+          diskpart /s $script
+          if ($LASTEXITCODE -ne 0) { throw "diskpart failed with exit code $LASTEXITCODE" }
+          'SPACETREE_TEST_VOLUME=T:\' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Test Fast Scan Performance
+        run: dotnet test tests/SpaceTree.Scanners.Tests/SpaceTree.Scanners.Tests.csproj --configuration Release --no-build --filter "TestCategory=Performance" --logger "console;verbosity=detailed"
