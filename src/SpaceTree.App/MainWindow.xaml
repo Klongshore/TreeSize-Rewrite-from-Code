@@ -12,6 +12,12 @@
             <Setter Property="Margin" Value="0,0,4,0" />
         </Style>
     </Window.Resources>
+    <DockPanel>
+    <Menu DockPanel.Dock="Top">
+        <MenuItem Header="_Help">
+            <MenuItem Header="_About" Click="About_Click" />
+        </MenuItem>
+    </Menu>
     <Grid>
     <local:VolumePickerView x:Name="Picker" />
     <DockPanel x:Name="TreePanel" Visibility="Collapsed">
@@ -67,4 +73,5 @@
         </DataGrid>
     </DockPanel>
     </Grid>
+    </DockPanel>
 </Window>

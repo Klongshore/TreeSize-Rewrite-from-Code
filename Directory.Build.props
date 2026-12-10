@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- The product name, written only here: AppInfo.Name and the App's .exe name come from it. -->
+    <AppName>SpaceTree</AppName>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
