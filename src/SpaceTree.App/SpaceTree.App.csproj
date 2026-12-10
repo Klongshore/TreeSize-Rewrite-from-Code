@@ -4,6 +4,20 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <AssemblyName>$(AppName)</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Release builds pass -p:Version=<tag without the v>. -->
+    <Version>0.0.0-dev</Version>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <!-- Publishing (dotnet publish -r <rid>): one self-contained .exe that needs nothing installed.
+       Only set with a RuntimeIdentifier, so a plain build stays framework-dependent. WPF doesn't support trimming. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 
   <ItemGroup>
