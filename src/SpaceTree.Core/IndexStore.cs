@@ -201,6 +201,39 @@ public sealed class IndexStore
         return (builder.Build(), new IndexHeader(indexKey, scanRootPath, scanKind, scannedAtUtc, journal, itemCount));
     }
 
+    /// <summary>Deletes Indexes and leftover <c>.tmp</c> files whose last save or load is more than <paramref name="age"/> ago.</summary>
+    public void DeleteOlderThan(TimeSpan age)
+    {
+        var cutoff = _timeProvider.GetUtcNow().UtcDateTime - age;
+        foreach (var file in new DirectoryInfo(_folder).EnumerateFiles())
+        {
+            var isIndexFile = file.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)
+                || file.Name.EndsWith(TempExtension, StringComparison.OrdinalIgnoreCase);
+            if (isIndexFile && file.LastWriteTimeUtc < cutoff)
+            {
+                TryDelete(file.FullName);
+            }
+        }
+    }
+
+    /// <summary>The IndexKey of the Index saved or loaded most recently; null when there are none.</summary>
+    public string? GetMostRecent()
+    {
+        string? mostRecentKey = null;
+        var mostRecentTime = DateTime.MinValue;
+        foreach (var file in new DirectoryInfo(_folder).EnumerateFiles())
+        {
+            if (file.Name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase)
+                && (mostRecentKey is null || file.LastWriteTimeUtc > mostRecentTime))
+            {
+                mostRecentKey = file.Name[..^Extension.Length];
+                mostRecentTime = file.LastWriteTimeUtc;
+            }
+        }
+
+        return mostRecentKey;
+    }
+
     private string PathFor(string indexKey)
     {
         if (indexKey.Length == 0 || Path.GetFileName(indexKey) != indexKey || indexKey.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)

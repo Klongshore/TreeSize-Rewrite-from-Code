@@ -199,6 +199,125 @@ public sealed class IndexStoreTests
         });
     }
 
+    private void SaveAs(IndexStore store, string key) =>
+        store.Save(Build(Sample), Header(null) with { IndexKey = key });
+
+    [TestMethod]
+    public void given_index_saved_long_ago_when_loaded_then_last_write_time_is_now()
+    {
+        var store = CreateStore();
+        SaveSample(store);
+        _now = Start.AddDays(30);
+
+        Assert.IsTrue(store.TryLoad(Key, out _, out _));
+
+        Assert.AreEqual(_now.UtcDateTime, File.GetLastWriteTimeUtc(IndexPath(Key)));
+    }
+
+    [TestMethod]
+    public void given_old_and_recent_indexes_when_older_than_90_days_deleted_then_only_recent_remain()
+    {
+        var store = CreateStore();
+        SaveAs(store, "NTFS-OLD");
+        _now = Start.AddDays(10);
+        SaveAs(store, "NTFS-RECENT");
+        _now = Start.AddDays(95);
+
+        store.DeleteOlderThan(TimeSpan.FromDays(90));
+
+        Assert.IsFalse(File.Exists(IndexPath("NTFS-OLD")));
+        Assert.IsTrue(File.Exists(IndexPath("NTFS-RECENT")));
+    }
+
+    [TestMethod]
+    public void given_old_and_recent_temp_leftovers_when_older_than_90_days_deleted_then_only_recent_remain()
+    {
+        var store = CreateStore();
+        var oldTemp = IndexPath("NTFS-OLD") + ".tmp";
+        var recentTemp = IndexPath("NTFS-RECENT") + ".tmp";
+        File.WriteAllBytes(oldTemp, [1, 2, 3]);
+        File.SetLastWriteTimeUtc(oldTemp, Start.UtcDateTime);
+        File.WriteAllBytes(recentTemp, [1, 2, 3]);
+        File.SetLastWriteTimeUtc(recentTemp, Start.AddDays(10).UtcDateTime);
+        _now = Start.AddDays(95);
+
+        store.DeleteOlderThan(TimeSpan.FromDays(90));
+
+        Assert.IsFalse(File.Exists(oldTemp));
+        Assert.IsTrue(File.Exists(recentTemp));
+    }
+
+    [TestMethod]
+    public void given_old_index_loaded_recently_when_older_than_90_days_deleted_then_it_is_kept()
+    {
+        var store = CreateStore();
+        SaveSample(store);
+        _now = Start.AddDays(80);
+        Assert.IsTrue(store.TryLoad(Key, out _, out _));
+        _now = Start.AddDays(120);
+
+        store.DeleteOlderThan(TimeSpan.FromDays(90));
+
+        Assert.IsTrue(File.Exists(IndexPath(Key)));
+    }
+
+    [TestMethod]
+    public void given_other_files_in_folder_when_older_than_90_days_deleted_then_they_are_kept()
+    {
+        var store = CreateStore();
+        var other = Path.Combine(_folder, "notes.txt");
+        File.WriteAllText(other, "keep me");
+        File.SetLastWriteTimeUtc(other, Start.UtcDateTime);
+        _now = Start.AddDays(365);
+
+        store.DeleteOlderThan(TimeSpan.FromDays(90));
+
+        Assert.IsTrue(File.Exists(other));
+    }
+
+    [TestMethod]
+    public void given_no_indexes_when_most_recent_asked_then_returns_null()
+    {
+        Assert.IsNull(CreateStore().GetMostRecent());
+    }
+
+    [TestMethod]
+    public void given_two_indexes_when_most_recent_asked_then_returns_last_saved()
+    {
+        var store = CreateStore();
+        SaveAs(store, "NTFS-B");
+        _now = Start.AddMinutes(1);
+        SaveAs(store, "NTFS-A");
+
+        Assert.AreEqual("NTFS-A", store.GetMostRecent());
+    }
+
+    [TestMethod]
+    public void given_two_indexes_when_older_one_loaded_then_it_is_most_recent()
+    {
+        var store = CreateStore();
+        SaveAs(store, "NTFS-A");
+        _now = Start.AddMinutes(1);
+        SaveAs(store, "NTFS-B");
+        _now = Start.AddMinutes(2);
+
+        Assert.IsTrue(store.TryLoad("NTFS-A", out _, out _));
+
+        Assert.AreEqual("NTFS-A", store.GetMostRecent());
+    }
+
+    [TestMethod]
+    public void given_newer_temp_leftover_when_most_recent_asked_then_it_is_ignored()
+    {
+        var store = CreateStore();
+        SaveAs(store, "NTFS-A");
+        var temp = IndexPath("NTFS-B") + ".tmp";
+        File.WriteAllBytes(temp, [1]);
+        File.SetLastWriteTimeUtc(temp, Start.AddDays(1).UtcDateTime);
+
+        Assert.AreEqual("NTFS-A", store.GetMostRecent());
+    }
+
     [TestMethod]
     public void given_index_saved_twice_when_loaded_then_second_save_wins_and_no_temp_file_remains()
     {
