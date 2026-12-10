@@ -9,11 +9,15 @@ A Windows desktop app that shows where the space on a drive goes: every folder a
 ### Drives and scanning
 
 **Volume**:
-One drive letter being examined (a local disk, USB stick, network share or cloud-sync drive).
+A drive being examined (a local disk, USB stick, network share or cloud-sync drive), recognised by its serial number rather than its current drive letter.
 _Avoid_: Disk, partition, drive map
 
+**Scan Root**:
+The Volume or folder chosen as the top of the tree.
+_Avoid_: Target, start folder, base path
+
 **Scan**:
-Building the size tree for a whole Volume.
+Building the size tree below a Scan Root.
 _Avoid_: Crawl, index run
 
 **Fast Scan**:
