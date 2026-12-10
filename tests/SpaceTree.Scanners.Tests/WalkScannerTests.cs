@@ -148,6 +148,106 @@ public sealed class WalkScannerTests
         Assert.AreEqual(new ScanOutcome(ScanKind.Walk, Completed: false, Journal: null), outcome);
     }
 
+    [TestMethod]
+    public async Task given_many_nested_folders_when_walk_scanned_in_parallel_then_records_match_a_single_threaded_walk()
+    {
+        CreateWideAndDeepTree();
+
+        var (parallelOutcome, parallel) = await ScanAsync(CancellationToken.None, new WalkScanner());
+        var (singleOutcome, single) = await ScanAsync(CancellationToken.None, new WalkScanner(workerCount: 1));
+
+        Assert.IsTrue(parallelOutcome.Completed && singleOutcome.Completed);
+        CollectionAssert.AreEquivalent(DescribeFully(single), DescribeFully(parallel));
+        Assert.AreEqual(parallel.Count, parallel.Select(r => r.Id).Distinct().Count(), "Ids must be unique");
+    }
+
+    [TestMethod]
+    public async Task given_a_scan_when_walk_scanned_in_parallel_then_every_parent_is_reported_before_its_children()
+    {
+        CreateWideAndDeepTree();
+
+        var (_, records) = await ScanAsync(CancellationToken.None, new WalkScanner());
+
+        var seen = new HashSet<ulong> { 0 };
+        foreach (var record in records)
+        {
+            Assert.IsTrue(seen.Contains(record.ParentId), $"{record.Name} arrived before its parent");
+            seen.Add(record.Id);
+        }
+    }
+
+    [TestMethod]
+    public async Task given_a_scan_cancelled_part_way_when_walk_scanned_then_it_stops_early_and_is_not_completed()
+    {
+        CreateWideAndDeepTree();
+        var (_, all) = await ScanAsync(CancellationToken.None, new WalkScanner());
+        using var cancellation = new CancellationTokenSource();
+        var records = new List<ItemRecord>();
+        var sink = new Mock<IItemSink>();
+        sink.Setup(s => s.Add(in It.Ref<ItemRecord>.IsAny))
+            .Callback(new AddCallback((in ItemRecord record) =>
+            {
+                lock (records)
+                {
+                    records.Add(record);
+                    if (records.Count == 20)
+                    {
+                        cancellation.Cancel();
+                    }
+                }
+            }));
+
+        var outcome = await new WalkScanner().ScanAsync(new ScanRoot(_scanRootPath, Volume()), sink.Object, progress: null, cancellation.Token);
+
+        Assert.IsFalse(outcome.Completed);
+        Assert.IsLessThan(all.Count, records.Count);
+    }
+
+    [TestMethod]
+    public async Task given_a_scan_when_it_completes_then_the_last_progress_report_counts_every_item()
+    {
+        CreateWideAndDeepTree();
+        var reports = new List<ScanProgress>();
+        var progress = new Mock<IProgress<ScanProgress>>();
+        progress.Setup(p => p.Report(It.IsAny<ScanProgress>())).Callback((ScanProgress p) =>
+        {
+            lock (reports)
+            {
+                reports.Add(p);
+            }
+        });
+
+        var (_, records) = await ScanAsync(CancellationToken.None, new WalkScanner(), progress.Object);
+
+        Assert.AreEqual(records.Count, reports[^1].ItemsFound);
+    }
+
+    /// <summary>26 folders over 3 levels with a few files each: enough work to spread across workers.</summary>
+    private void CreateWideAndDeepTree()
+    {
+        for (var a = 0; a < 5; a++)
+        {
+            for (var b = 0; b < 4; b++)
+            {
+                CreateFile($@"A{a}\B{b}\C\file{a}{b}.bin", (a * 4) + b);
+                CreateFile($@"A{a}\B{b}\x.txt", 3);
+            }
+
+            CreateFile($@"A{a}\top.bin", a);
+        }
+    }
+
+    private VolumeInfo Volume() => new(Path.GetPathRoot(_scanRootPath)!, "", "", VolumeKind.Fixed, 0, 0, "");
+
+    /// <summary>Every field except the Ids, with the parent identified by its relative path.</summary>
+    private static string[] DescribeFully(List<ItemRecord> records)
+    {
+        var byId = records.ToDictionary(r => r.Id);
+        return records
+            .Select(r => $"{RelativePath(r, byId)}|{r.Flags}|{r.LogicalSize}|{r.SizeOnDisk}|{r.LastModifiedUtc.Ticks}|{r.FileId}")
+            .ToArray();
+    }
+
     private void CreateFile(string relativePath, int length)
     {
         var path = Path.Combine(_scanRootPath, relativePath);
@@ -155,15 +255,22 @@ public sealed class WalkScannerTests
         File.WriteAllBytes(path, new byte[length]);
     }
 
-    private async Task<(ScanOutcome Outcome, List<ItemRecord> Records)> ScanAsync(CancellationToken ct)
+    private async Task<(ScanOutcome Outcome, List<ItemRecord> Records)> ScanAsync(
+        CancellationToken ct, WalkScanner? scanner = null, IProgress<ScanProgress>? progress = null)
     {
         var records = new List<ItemRecord>();
         var sink = new Mock<IItemSink>();
         sink.Setup(s => s.Add(in It.Ref<ItemRecord>.IsAny))
-            .Callback(new AddCallback((in ItemRecord record) => records.Add(record)));
-        var volume = new VolumeInfo(Path.GetPathRoot(_scanRootPath)!, "", "", VolumeKind.Fixed, 0, 0, "");
+            .Callback(new AddCallback((in ItemRecord record) =>
+            {
+                // Called from several worker threads at once.
+                lock (records)
+                {
+                    records.Add(record);
+                }
+            }));
 
-        var outcome = await new WalkScanner().ScanAsync(new ScanRoot(_scanRootPath, volume), sink.Object, progress: null, ct);
+        var outcome = await (scanner ?? new WalkScanner()).ScanAsync(new ScanRoot(_scanRootPath, Volume()), sink.Object, progress, ct);
 
         return (outcome, records);
     }
