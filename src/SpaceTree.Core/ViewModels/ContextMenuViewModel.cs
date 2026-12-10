@@ -2,7 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace SpaceTree.Core.ViewModels;
 
-/// <summary>The app's own right-click menu items: Refresh, Copy path and Recycle… (disabled until Recycle exists).</summary>
+/// <summary>The app's own right-click menu items: Refresh, Copy path and Recycle… (enabled when given a <see cref="RecycleWorkflow"/>).</summary>
 public sealed class ContextMenuViewModel
 {
     /// <summary>Clipboard text is for Windows, so lines end in CR LF whatever OS the Core runs on.</summary>
@@ -10,16 +10,18 @@ public sealed class ContextMenuViewModel
 
     private readonly TreeViewModel _tree;
     private readonly IClipboard _clipboard;
+    private readonly RecycleWorkflow? _recycle;
 
-    public ContextMenuViewModel(TreeViewModel tree, IClipboard clipboard)
+    public ContextMenuViewModel(TreeViewModel tree, IClipboard clipboard, RecycleWorkflow? recycle = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(clipboard);
         _tree = tree;
         _clipboard = clipboard;
+        _recycle = recycle;
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         CopyPathCommand = new RelayCommand(CopyPath);
-        RecycleCommand = new RelayCommand(() => { }, () => false);
+        RecycleCommand = new AsyncRelayCommand(RecycleAsync, () => _recycle is not null);
     }
 
     /// <summary>The row the menu was opened on: the one right-clicked, or the selected one when opened from the keyboard.</summary>
@@ -31,11 +33,22 @@ public sealed class ContextMenuViewModel
     /// <summary>Puts the full paths of the selected rows on the clipboard, one per line, in display order.</summary>
     public IRelayCommand CopyPathCommand { get; }
 
-    /// <summary>Shown but disabled for now.</summary>
-    public IRelayCommand RecycleCommand { get; }
+    /// <summary>Recycles the selected rows (or the target row when none is selected), after the user confirms.</summary>
+    public IAsyncRelayCommand RecycleCommand { get; }
 
     private Task RefreshAsync() =>
         (Target ?? _tree.SelectedRow) is { } row ? _tree.RefreshFolderAsync(row.Item.FullPath) : Task.CompletedTask;
+
+    private Task RecycleAsync()
+    {
+        var items = _tree.SelectedRows.Select(r => r.Item).ToList();
+        if (items.Count == 0 && Target is { } target)
+        {
+            items.Add(target.Item);
+        }
+
+        return _recycle is null ? Task.CompletedTask : _recycle.RunAsync(items);
+    }
 
     private void CopyPath()
     {
