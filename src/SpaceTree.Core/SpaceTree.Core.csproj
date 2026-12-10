@@ -8,4 +8,9 @@
     <PackageReference Include="CommunityToolkit.Mvvm" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Read by AppInfo.Name. -->
+    <AssemblyMetadata Include="AppName" Value="$(AppName)" />
+  </ItemGroup>
+
 </Project>

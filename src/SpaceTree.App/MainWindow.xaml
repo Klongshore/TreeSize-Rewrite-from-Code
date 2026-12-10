@@ -8,6 +8,11 @@
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     </Window.Resources>
     <DockPanel>
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="_Help">
+                <MenuItem Header="_About" Click="About_Click" />
+            </MenuItem>
+        </Menu>
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8">
             <Button x:Name="ChooseFolderButton" Content="Choose folder…" Padding="12,4" Click="ChooseFolder_Click" />
             <TextBlock x:Name="StatusText" Margin="12,0,0,0" VerticalAlignment="Center" />

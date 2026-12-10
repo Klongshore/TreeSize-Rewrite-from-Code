@@ -1,7 +1,28 @@
+using System.Reflection;
+
 namespace SpaceTree.Core;
 
-/// <summary>Product identity. "SpaceTree" is a working name, so it lives in this one constant.</summary>
+/// <summary>Product identity. The name is a working name, so it is written once, as the AppName MSBuild property in Directory.Build.props.</summary>
 public static class AppInfo
 {
-    public const string Name = "SpaceTree";
+    /// <summary>The product name, read from the AppName assembly metadata the build stamps on this assembly.</summary>
+    public static string Name { get; } =
+        typeof(AppInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "AppName").Value
+        ?? throw new InvalidOperationException("The AppName MSBuild property is empty.");
+
+    /// <summary>The version to show people: the informational version without build metadata (the "+commit" suffix).</summary>
+    public static string DisplayVersion(string? informationalVersion)
+    {
+        if (string.IsNullOrEmpty(informationalVersion))
+        {
+            return "unknown";
+        }
+
+        var plus = informationalVersion.IndexOf('+', StringComparison.Ordinal);
+        return plus < 0 ? informationalVersion : informationalVersion[..plus];
+    }
+
+    /// <summary>The About box text: name, version and .NET runtime, one per line.</summary>
+    public static string AboutText(string? informationalVersion, string frameworkDescription) =>
+        string.Join(Environment.NewLine, Name, "Version " + DisplayVersion(informationalVersion), frameworkDescription);
 }
