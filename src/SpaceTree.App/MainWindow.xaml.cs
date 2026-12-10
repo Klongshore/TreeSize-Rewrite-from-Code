@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using SpaceTree.Core;
@@ -31,9 +32,30 @@ public partial class MainWindow : Window
     /// <summary>The Scan Root of the live Scan shown, saved as its Volume's Index once the Scan completes.</summary>
     private ScanRoot? _liveScanRoot;
 
+    /// <summary>Shows or hides the right-hand pane (View > Side pane, Ctrl+Shift+P).</summary>
+    public static readonly RoutedUICommand ToggleSidePaneCommand = new("Side pane", nameof(ToggleSidePaneCommand), typeof(MainWindow));
+
+    private static readonly GridLength SplitterWidth = new(5);
+
+    private readonly SettingsStore _settingsStore = new(SettingsFolder);
+    private readonly ViewPaneViewModel _pane;
+
     public MainWindow()
     {
+        _pane = new ViewPaneViewModel(_settingsStore.Load(), SaveSettings);
         InitializeComponent();
+        SidePaneMenuItem.DataContext = _pane;
+        ViewPane.DataContext = _pane;
+        _pane.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ViewPaneViewModel.IsVisible))
+            {
+                ApplyPaneLayout();
+            }
+        };
+        _pane.AvailableTabs.CollectionChanged += (_, _) => UpdateSidePaneMenuItem();
+        UpdateSidePaneMenuItem();
+        PaneHost.SizeChanged += (_, _) => ApplyPaneLayout();
         Title = AppInfo.Name;
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
@@ -46,9 +68,60 @@ public partial class MainWindow : Window
         Activated += MainWindow_Activated;
     }
 
+    /// <summary>%LOCALAPPDATA%\{AppInfo.Name}: where settings.json lives.</summary>
+    private static string SettingsFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name);
+
     /// <summary>%LOCALAPPDATA%\{AppInfo.Name}\Indexes: one Index file per Volume.</summary>
     private static string IndexFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "Indexes");
+
+    /// <summary>Remembering the settings is a courtesy: a folder that can't be written to must not break the app.</summary>
+    private void SaveSettings(AppSettings settings)
+    {
+        try
+        {
+            _settingsStore.Save(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"Settings not saved: {ex.Message}");
+        }
+    }
+
+    /// <summary>Shows the pane at its remembered share of the width, or collapses its column, splitter and tabs.</summary>
+    private void ApplyPaneLayout()
+    {
+        var visible = _pane.IsVisible;
+        ViewPane.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        PaneSplitter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        SplitterColumn.Width = visible ? SplitterWidth : new GridLength(0);
+        PaneColumn.MinWidth = visible ? 100 : 0;
+        PaneColumn.Width = visible && PaneHost.ActualWidth > 0
+            ? new GridLength(_pane.WidthFraction * PaneHost.ActualWidth)
+            : new GridLength(0);
+    }
+
+    private void UpdateSidePaneMenuItem()
+    {
+        var hasTabs = _pane.AvailableTabs.Count > 0;
+        SidePaneMenuItem.IsEnabled = hasTabs;
+        SidePaneMenuItem.ToolTip = hasTabs ? null : "No views yet";
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void ToggleSidePane_CanExecute(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = _pane.AvailableTabs.Count > 0;
+
+    private void ToggleSidePane_Executed(object sender, ExecutedRoutedEventArgs e) => _pane.IsOpen = !_pane.IsOpen;
+
+    /// <summary>The user dragged the splitter: remember the pane's new share of the width.</summary>
+    private void PaneSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        if (PaneHost.ActualWidth > 0)
+        {
+            _pane.WidthFraction = PaneColumn.ActualWidth / PaneHost.ActualWidth;
+        }
+    }
 
     private TreeViewModel? ViewModel => DataContext as TreeViewModel;
 

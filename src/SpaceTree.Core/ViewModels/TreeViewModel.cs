@@ -137,6 +137,12 @@ public sealed class TreeViewModel : ObservableObject
     /// </summary>
     public Func<string, (IScanner Scanner, ScanRoot Root)>? RefreshScanFor { get; set; }
 
+    /// <summary>
+    /// Raised once, on the calling (UI) thread, after any change to the tree: records applied, a tree replaced, a Catch-up or
+    /// Refresh that changed it, or Items removed. Not raised when nothing changed. Views recompute from it.
+    /// </summary>
+    public event EventHandler? TreeChanged;
+
     /// <summary>Raised when a Refresh put its result in the tree.</summary>
     public event EventHandler? FolderRefreshed;
 
@@ -284,6 +290,7 @@ public sealed class TreeViewModel : ObservableObject
         if (applied > 0)
         {
             UpdateTreeAndRows();
+            TreeChanged?.Invoke(this, EventArgs.Empty);
         }
 
         ShowLatestProgress();
@@ -337,6 +344,7 @@ public sealed class TreeViewModel : ObservableObject
         RestoreView(view);
         StaleSince = null;
         _staleUpdateFailed = false;
+        TreeChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>False while a live Scan fills this view model: only a view of a finished tree (an Index, say) can show another tree.</summary>
@@ -371,6 +379,11 @@ public sealed class TreeViewModel : ObservableObject
         {
             StaleSince = null;
             _staleUpdateFailed = false;
+        }
+
+        if (result.TreeChanged)
+        {
+            TreeChanged?.Invoke(this, EventArgs.Empty);
         }
 
         return result;
@@ -466,6 +479,7 @@ public sealed class TreeViewModel : ObservableObject
 
             RestoreView(view);
             FolderRefreshed?.Invoke(this, EventArgs.Empty);
+            TreeChanged?.Invoke(this, EventArgs.Empty);
             return true;
         }
         finally
@@ -488,15 +502,21 @@ public sealed class TreeViewModel : ObservableObject
         }
 
         var view = SaveView();
+        var removed = false;
         foreach (var item in items)
         {
             if (item.Parent is not null && tree.Contains(item))
             {
                 tree.Remove(item);
+                removed = true;
             }
         }
 
         RestoreView(view);
+        if (removed)
+        {
+            TreeChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     private void SetRefreshing(Item folder, bool isRefreshing)

@@ -18,8 +18,20 @@
             <Setter Property="Margin" Value="0,0,4,0" />
         </Style>
     </Window.Resources>
+    <Window.CommandBindings>
+        <CommandBinding Command="{x:Static local:MainWindow.ToggleSidePaneCommand}"
+                        Executed="ToggleSidePane_Executed" CanExecute="ToggleSidePane_CanExecute" />
+    </Window.CommandBindings>
+    <Window.InputBindings>
+        <KeyBinding Command="{x:Static local:MainWindow.ToggleSidePaneCommand}" Gesture="Ctrl+Shift+P" />
+    </Window.InputBindings>
     <DockPanel>
     <Menu DockPanel.Dock="Top">
+        <MenuItem Header="_View">
+            <!-- DataContext is the ViewPaneViewModel, set in the constructor; enabled once the pane has a tab. -->
+            <MenuItem x:Name="SidePaneMenuItem" Header="_Side pane" IsCheckable="True" InputGestureText="Ctrl+Shift+P"
+                      IsChecked="{Binding IsOpen, Mode=TwoWay}" />
+        </MenuItem>
         <MenuItem Header="_Help">
             <MenuItem Header="_About" Click="About_Click" />
         </MenuItem>
@@ -67,6 +79,12 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
+        <Grid x:Name="PaneHost">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MinWidth="200" />
+            <ColumnDefinition x:Name="SplitterColumn" Width="0" />
+            <ColumnDefinition x:Name="PaneColumn" Width="0" />
+        </Grid.ColumnDefinitions>
         <DataGrid x:Name="TreeGrid"
                   ItemsSource="{Binding Rows}"
                   SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
@@ -184,6 +202,13 @@
                 </DataGridTextColumn>
             </DataGrid.Columns>
         </DataGrid>
+        <GridSplitter x:Name="PaneSplitter" Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
+                      ResizeBehavior="PreviousAndNext" Visibility="Collapsed"
+                      DragCompleted="PaneSplitter_DragCompleted" />
+        <!-- Empty until a ticket adds tabs; its DataContext is the ViewPaneViewModel, set in the constructor. -->
+        <TabControl x:Name="ViewPane" Grid.Column="2" Visibility="Collapsed"
+                    ItemsSource="{Binding AvailableTabs}" SelectedItem="{Binding SelectedTab, Mode=TwoWay}" />
+        </Grid>
     </DockPanel>
     </Grid>
     </DockPanel>
