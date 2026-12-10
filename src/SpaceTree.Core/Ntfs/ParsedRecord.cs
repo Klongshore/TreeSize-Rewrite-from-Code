@@ -51,6 +51,12 @@ public sealed class ParsedRecord
     /// <summary>The record has an <c>$ATTRIBUTE_LIST</c>, so some attributes live in extension records.</summary>
     public bool HasAttributeList { get; init; }
 
+    /// <summary>The <c>$ATTRIBUTE_LIST</c> is non-resident, so which records hold the rest of the attributes isn't known.</summary>
+    public bool AttributeListIsNonResident { get; init; }
+
+    /// <summary>File references of the other records this file's <c>$ATTRIBUTE_LIST</c> (resident) points at: its extension records.</summary>
+    public IReadOnlyList<ulong> ExtensionRecordReferences { get; init; } = [];
+
     /// <summary>
     /// The data-run bytes of the StartVcn 0 piece of the unnamed non-resident <c>$DATA</c>, for record 0 (<c>$MFT</c>)
     /// only, so a Fast Scan can locate the MFT (decode with <see cref="DataRunDecoder"/>). Null for every other record.

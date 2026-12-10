@@ -8,6 +8,9 @@ public sealed class ItemTree
     /// <summary>The Id the next Item added by <see cref="ReplaceSubtree"/> gets; 0 until first needed.</summary>
     private ulong _nextId;
 
+    /// <summary>The Items by FileId; built by the first Catch-up that needs it, kept right from then on.</summary>
+    private FileIdIndex? _byFileId;
+
     internal ItemTree(Item root, HardLinkGroups hardLinks)
     {
         Root = root;
@@ -42,6 +45,7 @@ public sealed class ItemTree
             parent.RefreshLowerBound();
         }
 
+        _byFileId?.Add(item);
         return displacedCarrier;
     }
 
@@ -112,11 +116,6 @@ public sealed class ItemTree
         AddWithAncestors(changed, folder);
 
         // Parents first, one Item at a time, as OnAttached needs.
-        if (_nextId == 0)
-        {
-            _nextId = MaxId(Root) + 1;
-        }
-
         var newFolders = new List<Item> { folder };
         var pending = new Stack<(Item Folder, ulong RecordId)>();
         pending.Push((folder, scanRoot.Id));
@@ -129,7 +128,7 @@ public sealed class ItemTree
 
             foreach (var record in children)
             {
-                var item = new Item(record with { Id = _nextId++ });
+                var item = new Item(record with { Id = NewId() });
                 next.Folder.AddChild(item);
                 if (OnAttached(item) is { } displacedCarrier)
                 {
@@ -148,6 +147,139 @@ public sealed class ItemTree
         {
             changedFolder.SortChildren();
         }
+    }
+
+    /// <summary>The Items in the tree with this FileId (one per hard link); empty when there is none.</summary>
+    internal List<Item> FindByFileId(ulong fileId)
+    {
+        if (_byFileId is null)
+        {
+            var index = new FileIdIndex();
+            foreach (var item in ItemsIn(Root))
+            {
+                index.Add(item);
+            }
+
+            _byFileId = index;
+        }
+
+        return _byFileId.Find(fileId);
+    }
+
+    /// <summary>
+    /// Catch-up: attaches a new Item (a file, or a folder with no children yet) below <paramref name="parent"/> with a fresh Id.
+    /// Every folder whose children or totals changed is added to <paramref name="changed"/>, to be sorted by <see cref="SortChanged"/>.
+    /// </summary>
+    internal Item Add(Item parent, in ItemRecord record, HashSet<Item> changed)
+    {
+        var item = new Item(record with { Id = NewId(), ParentId = parent.Id });
+        parent.AddChild(item);
+        Attached(item, changed);
+        return item;
+    }
+
+    /// <summary>Catch-up: <see cref="Remove"/>, adding the folders to sort to <paramref name="changed"/> instead of sorting them.</summary>
+    internal void Remove(Item item, HashSet<Item> changed)
+    {
+        AddWithAncestors(changed, item.Parent);
+        foreach (var newCarrier in Detach(item))
+        {
+            AddWithAncestors(changed, newCarrier.Parent);
+        }
+    }
+
+    /// <summary>
+    /// Catch-up: puts a copy of <paramref name="item"/> and everything below it under <paramref name="newParent"/> as
+    /// <paramref name="newName"/>, taking the old one out. A copy, because totals and hard-link carriers inside the
+    /// subtree depend on where it hangs. The copy of the top Item keeps the Id; the Items below get fresh Ids.
+    /// </summary>
+    /// <param name="own">What the top Item reports about itself now (its Id, Name and ParentId are ignored); null keeps its own.</param>
+    /// <returns>The copy of <paramref name="item"/>.</returns>
+    internal Item Relocate(Item item, Item newParent, string newName, ItemRecord? own, HashSet<Item> changed)
+    {
+        Remove(item, changed);
+        var topRecord = own ?? ToRecord(item);
+        var top = new Item(topRecord with { Id = item.Id, Name = newName });
+        newParent.AddChild(top);
+        Attached(top, changed);
+
+        var pending = new Stack<(Item Old, Item New)>();
+        pending.Push((item, top));
+        while (pending.TryPop(out var next))
+        {
+            foreach (var child in next.Old.Children ?? [])
+            {
+                var copy = new Item(ToRecord(child) with { Id = NewId() });
+                next.New.AddChild(copy);
+                Attached(copy, changed);
+                pending.Push((child, copy));
+            }
+        }
+
+        return top;
+    }
+
+    /// <summary>Catch-up: takes the new own date and flags of a folder (or the Scan Root) and keeps the dates above it right.</summary>
+    internal void UpdateFolder(Item folder, in ItemRecord own, HashSet<Item> changed)
+    {
+        folder.UpdateOwn(own);
+        folder.RefreshLowerBound();
+        folder.RefreshLastModified();
+        AddWithAncestors(changed, folder);
+    }
+
+    /// <summary>Sorts the folders collected by the Catch-up methods.</summary>
+    internal static void SortChanged(HashSet<Item> changed)
+    {
+        foreach (var folder in changed)
+        {
+            folder.SortChildren();
+        }
+    }
+
+    /// <summary>The Id for an Item added after the tree was built: unique in this tree.</summary>
+    internal ulong NewId()
+    {
+        if (_nextId == 0)
+        {
+            _nextId = MaxId(Root) + 1;
+        }
+
+        return _nextId++;
+    }
+
+    private void Attached(Item item, HashSet<Item> changed)
+    {
+        AddWithAncestors(changed, item.Parent);
+        if (OnAttached(item) is { } displacedCarrier)
+        {
+            AddWithAncestors(changed, displacedCarrier.Parent);
+        }
+
+        if (item.IsFolder)
+        {
+            changed.Add(item);
+        }
+    }
+
+    private static ItemRecord ToRecord(Item item) => new(
+        item.Id, item.Parent?.Id ?? 0, item.Name, item.OwnSizeOnDisk, item.OwnLogicalSize, item.OwnLastModifiedUtc, item.Flags, item.FileId);
+
+    private static List<Item> ItemsIn(Item top)
+    {
+        var items = new List<Item>();
+        var stack = new Stack<Item>();
+        stack.Push(top);
+        while (stack.TryPop(out var next))
+        {
+            items.Add(next);
+            foreach (var child in next.Children ?? [])
+            {
+                stack.Push(child);
+            }
+        }
+
+        return items;
     }
 
     /// <summary>True when <paramref name="item"/> is this tree's Scan Root or hangs below it.</summary>
@@ -172,6 +304,14 @@ public sealed class ItemTree
         parent.RemoveChild(item);
         parent.RefreshLowerBound();
         parent.RefreshLastModified();
+        if (_byFileId is not null)
+        {
+            foreach (var removed in ItemsIn(item))
+            {
+                _byFileId.Remove(removed);
+            }
+        }
+
         return _hardLinks.Remove(FilesIn(item));
     }
 

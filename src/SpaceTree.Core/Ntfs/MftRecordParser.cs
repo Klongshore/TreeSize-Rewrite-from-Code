@@ -48,7 +48,41 @@ public static class MftRecordParser
     /// <param name="recordNumber">The record's index in the MFT.</param>
     /// <param name="result">The parsed record; null when this returns false.</param>
     /// <returns>False for a bad signature, a failed fixup, or attributes that run past the record.</returns>
-    public static bool TryParse(ReadOnlySpan<byte> record, int updateSequenceStride, ulong recordNumber, out ParsedRecord result)
+    public static bool TryParse(ReadOnlySpan<byte> record, int updateSequenceStride, ulong recordNumber, out ParsedRecord result) =>
+        TryParse(record, updateSequenceStride, recordNumber, fixupsApplied: false, out result);
+
+    /// <summary>
+    /// True when the sector ends of <paramref name="record"/> still hold the update sequence number, so the fixups still
+    /// have to be applied (a record read straight from disk). False for a record whose fixups were already applied.
+    /// </summary>
+    public static bool NeedsFixups(ReadOnlySpan<byte> record, int updateSequenceStride)
+    {
+        if (record.Length < 0x30 || !record.StartsWith("FILE"u8) || updateSequenceStride < 2)
+        {
+            return false;
+        }
+
+        int offset = BinaryPrimitives.ReadUInt16LittleEndian(record[0x04..]);
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(record[0x06..]);
+        if (count < 2 || offset + (2 * count) > record.Length || (count - 1L) * updateSequenceStride != record.Length)
+        {
+            return false;
+        }
+
+        var updateSequenceNumber = record.Slice(offset, 2);
+        for (var sector = 0; sector < count - 1; sector++)
+        {
+            if (!record.Slice(((sector + 1) * updateSequenceStride) - 2, 2).SequenceEqual(updateSequenceNumber))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>As <see cref="TryParse(ReadOnlySpan{byte}, int, ulong, out ParsedRecord)"/>, for a record whose fixups were already applied when <paramref name="fixupsApplied"/> is set.</summary>
+    public static bool TryParse(ReadOnlySpan<byte> record, int updateSequenceStride, ulong recordNumber, bool fixupsApplied, out ParsedRecord result)
     {
         result = null!;
         if (record.Length < 0x30 || !record.StartsWith("FILE"u8) || updateSequenceStride < 2)
@@ -58,7 +92,7 @@ public static class MftRecordParser
 
         var copy = record.Length <= StackCopyLimit ? stackalloc byte[record.Length] : new byte[record.Length];
         record.CopyTo(copy);
-        if (!TryApplyFixups(copy, updateSequenceStride))
+        if (!fixupsApplied && !TryApplyFixups(copy, updateSequenceStride))
         {
             return false;
         }
@@ -157,7 +191,7 @@ public static class MftRecordParser
         if (type == AttributeList)
         {
             builder.HasAttributeList = true;
-            return true;
+            return TryReadAttributeList(attribute, nonResident, recordNumber, builder);
         }
 
         if (type == Data)
@@ -183,6 +217,45 @@ public static class MftRecordParser
             FileName => TryReadFileName(value, builder),
             _ => TryReadReparsePoint(value, builder),
         };
+    }
+
+    /// <summary>
+    /// Reads which other records hold attributes of this file. A non-resident list is too large to read here; it is only
+    /// noted (<see cref="ParsedRecord.AttributeListIsNonResident"/>).
+    /// </summary>
+    private static bool TryReadAttributeList(ReadOnlySpan<byte> attribute, bool nonResident, ulong recordNumber, RecordBuilder builder)
+    {
+        if (nonResident)
+        {
+            builder.AttributeListIsNonResident = true;
+            return true;
+        }
+
+        if (!TryGetResidentValue(attribute, out var list))
+        {
+            return false;
+        }
+
+        // Entries: type u32, length u16, name length u8, name offset u8, starting VCN u64, segment reference u64, id u16.
+        var position = 0;
+        while (position + 0x20 <= list.Length)
+        {
+            int length = BinaryPrimitives.ReadUInt16LittleEndian(list[(position + 4)..]);
+            if (length < 0x20 || position + length > list.Length)
+            {
+                break;
+            }
+
+            var reference = BinaryPrimitives.ReadUInt64LittleEndian(list[(position + 0x10)..]);
+            if ((reference & RecordNumberMask) != recordNumber && !builder.ExtensionRecordReferences.Contains(reference))
+            {
+                builder.ExtensionRecordReferences.Add(reference);
+            }
+
+            position += length;
+        }
+
+        return true;
     }
 
     private static bool TryGetResidentValue(ReadOnlySpan<byte> attribute, out ReadOnlySpan<byte> value)
@@ -312,6 +385,8 @@ public static class MftRecordParser
         public DateTime? LastModifiedUtc;
         public readonly List<(ulong ParentReference, string Name)> Names = [];
         public bool HasAttributeList;
+        public bool AttributeListIsNonResident;
+        public readonly List<ulong> ExtensionRecordReferences = [];
         public uint ReparseTag;
         public byte[]? DataRuns;
         public bool DescribesMft;
@@ -349,6 +424,8 @@ public static class MftRecordParser
             IsSparse = (_dataFlags & SparseFlag) != 0,
             ReparseTag = ReparseTag,
             HasAttributeList = HasAttributeList,
+            AttributeListIsNonResident = AttributeListIsNonResident,
+            ExtensionRecordReferences = ExtensionRecordReferences.Count == 0 ? [] : ExtensionRecordReferences,
             DataRuns = DataRuns,
             MftDataPieces = MftDataPieces.Count == 0 ? [] : MftDataPieces,
         };

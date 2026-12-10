@@ -9,10 +9,6 @@ internal sealed class MftItemEmitter
     private const ulong RootRecord = 5;
     private const ulong FirstUserRecord = 24;
     private const ulong ExtraNameIdBit = 0x8000_0000_0000_0000;
-    private const uint MountPointTag = 0xA0000003;
-    private const uint SymbolicLinkTag = 0xA000000C;
-    private const FileAttributes RecallOnOpen = (FileAttributes)0x40000;
-    private const FileAttributes RecallOnDataAccess = (FileAttributes)0x400000;
 
     private readonly ParsedRecord?[] _records;
 
@@ -128,35 +124,8 @@ internal sealed class MftItemEmitter
     {
         _extensions.TryGetValue(number, out var extension);
         var lastModified = record.LastModifiedUtc ?? DateTime.MinValue;
-        var isLink = IsLink(number, record);
-        if (record.IsDirectory || isLink)
-        {
-            // Folders report 0 (Core computes their totals); Links are never followed, so they have no size.
-            var flags = (record.IsDirectory ? ItemFlags.Folder : ItemFlags.None) | (isLink ? ItemFlags.Link : ItemFlags.None);
-            return new ItemRecord(id, parentId, name, 0, 0, lastModified, flags, fileId);
-        }
-
-        var data = record.HasData ? record : extension?.Data ?? record;
-        var attributes = record.Attributes;
-        var fileFlags = ItemFlags.None;
-        if ((attributes & FileAttributes.Compressed) != 0)
-        {
-            fileFlags |= ItemFlags.Compressed;
-        }
-
-        if ((attributes & FileAttributes.SparseFile) != 0)
-        {
-            fileFlags |= ItemFlags.Sparse;
-        }
-
-        if ((attributes & (FileAttributes.Offline | RecallOnOpen | RecallOnDataAccess)) != 0)
-        {
-            fileFlags |= ItemFlags.CloudOnly;
-        }
-
-        // Windows reports a resident file's allocation as its length rounded up to 8 bytes; match the Walk Scan.
-        var sizeOnDisk = data.IsResidentData ? (data.LogicalSize + 7) & ~7L : data.SizeOnDisk;
-        return new ItemRecord(id, parentId, name, sizeOnDisk, data.LogicalSize, lastModified, fileFlags, fileId);
+        var (flags, sizeOnDisk, logicalSize) = MftItemFacts.Describe(record, extension?.Data, IsLink(number, record));
+        return new ItemRecord(id, parentId, name, sizeOnDisk, logicalSize, lastModified, flags, fileId);
     }
 
     /// <summary>True when the Items named in this folder are emitted: it lies at or below the Scan Root, through no Link.</summary>
@@ -219,7 +188,7 @@ internal sealed class MftItemEmitter
             tag = extension.ReparseTag;
         }
 
-        return tag is MountPointTag or SymbolicLinkTag;
+        return MftItemFacts.IsLink(tag);
     }
 
     private bool IsBaseRecord(ulong number, out ParsedRecord record)
