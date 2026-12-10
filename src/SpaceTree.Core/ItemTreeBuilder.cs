@@ -57,13 +57,31 @@ public sealed class ItemTreeBuilder
     }
 
     /// <summary>
-    /// Computes folder totals and sorts every folder's children.
+    /// Groups hard links, computes folder totals and lower bounds, and sorts every folder's children.
     /// Items whose parent never arrived are not part of the tree.
     /// </summary>
     /// <exception cref="InvalidOperationException">No Scan Root (ParentId 0) was added.</exception>
     public ItemTree Build()
     {
         var root = _root ?? throw new InvalidOperationException("No Scan Root (an Item with ParentId 0) was added.");
+
+        // Every hard-link carrier must be known before any total is summed.
+        var hardLinks = new HardLinkGroups();
+        var unvisited = new Stack<Item>();
+        unvisited.Push(root);
+        while (unvisited.TryPop(out var next))
+        {
+            if (next.Children is null)
+            {
+                hardLinks.Add(next, moveTotals: false);
+                continue;
+            }
+
+            foreach (var child in next.Children)
+            {
+                unvisited.Push(child);
+            }
+        }
 
         // Post-order without recursion, so very deep trees can't overflow the stack.
         var stack = new Stack<(Item Item, bool ChildrenDone)>();
@@ -84,6 +102,6 @@ public sealed class ItemTreeBuilder
             }
         }
 
-        return new ItemTree(root);
+        return new ItemTree(root, hardLinks);
     }
 }

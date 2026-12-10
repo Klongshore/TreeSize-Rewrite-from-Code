@@ -6,6 +6,11 @@
     <Window.Resources>
         <local:LevelToIndentConverter x:Key="LevelToIndent" />
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <Style x:Key="ItemIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+        </Style>
     </Window.Resources>
     <Grid>
     <local:VolumePickerView x:Name="Picker" />
@@ -36,7 +41,16 @@
                                                   Visibility="{Binding HasChildren, Converter={StaticResource BoolToVisibility}}"
                                                   Click="ExpandToggle_Click" />
                                 </Border>
-                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                <!-- Glyphs from Segoe Fluent Icons (Windows 11), falling back to Segoe MDL2 Assets (Windows 10). -->
+                                <TextBlock Style="{StaticResource ItemIcon}" Text="&#xE72E;" ToolTip="Access denied"
+                                           Visibility="{Binding IsUnreadable, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Style="{StaticResource ItemIcon}" Text="&#xE71B;" ToolTip="Link: not followed"
+                                           Visibility="{Binding IsLink, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Style="{StaticResource ItemIcon}" Text="&#xE753;" ToolTip="Cloud-only: not stored on this drive"
+                                           Visibility="{Binding IsCloudOnly, Converter={StaticResource BoolToVisibility}}" />
+                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip="{Binding HardLinkToolTip}" />
+                                <TextBlock Text=" (access denied)" VerticalAlignment="Center" Foreground="Gray"
+                                           Visibility="{Binding IsUnreadable, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
