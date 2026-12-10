@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SpaceTree.App/SpaceTree.App.csproj" />
+    <Project Path="src/SpaceTree.Core/SpaceTree.Core.csproj" />
+    <Project Path="src/SpaceTree.Scanners/SpaceTree.Scanners.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SpaceTree.Core.Tests/SpaceTree.Core.Tests.csproj" />
+    <Project Path="tests/SpaceTree.Scanners.Tests/SpaceTree.Scanners.Tests.csproj" />
+  </Folder>
+</Solution>
