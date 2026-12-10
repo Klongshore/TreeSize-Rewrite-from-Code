@@ -80,6 +80,16 @@ public sealed class Item
         _children!.Add(child);
     }
 
+    /// <summary>Adds a newly attached descendant's totals to this folder's.</summary>
+    internal void AddToTotals(long sizeOnDisk, long logicalSize)
+    {
+        SizeOnDisk += sizeOnDisk;
+        LogicalSize += logicalSize;
+    }
+
+    /// <summary>Re-sorts this folder's children after they were added to or their totals changed.</summary>
+    internal void SortChildren() => _children?.Sort(ItemOrder.Default);
+
     /// <summary>Sets this folder's totals from its children's and sorts them. Children must be finished first.</summary>
     internal void Finish()
     {

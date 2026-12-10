@@ -32,4 +32,12 @@ public sealed class RowViewModel : ObservableObject
     public long SizeOnDisk => Item.SizeOnDisk;
 
     public string SizeOnDiskText => SizeFormatter.Format(Item.SizeOnDisk);
+
+    /// <summary>Tells bindings that the Item's totals or children changed while a Scan fills the tree.</summary>
+    internal void NotifyItemChanged()
+    {
+        OnPropertyChanged(nameof(SizeOnDisk));
+        OnPropertyChanged(nameof(SizeOnDiskText));
+        OnPropertyChanged(nameof(HasChildren));
+    }
 }
