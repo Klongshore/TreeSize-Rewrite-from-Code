@@ -6,11 +6,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\SpaceTree.Core\SpaceTree.Core.csproj" />
+    <InternalsVisibleTo Include="SpaceTree.Scanners.Tests" />
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="SpaceTree.Scanners.Tests" />
+    <ProjectReference Include="..\SpaceTree.Core\SpaceTree.Core.csproj" />
   </ItemGroup>
 
 </Project>

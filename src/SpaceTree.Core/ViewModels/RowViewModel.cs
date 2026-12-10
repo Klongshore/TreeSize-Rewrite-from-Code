@@ -55,4 +55,15 @@ public sealed class RowViewModel : ObservableObject
         IsUnreadable ? "?"
         : IsLowerBound ? "≥ " + SizeFormatter.Format(bytes)
         : SizeFormatter.Format(bytes);
+
+    /// <summary>Tells bindings that the Item's totals, children, lower bound or hard-link carrier changed while a Scan fills the tree.</summary>
+    internal void NotifyItemChanged()
+    {
+        OnPropertyChanged(nameof(SizeOnDisk));
+        OnPropertyChanged(nameof(SizeOnDiskText));
+        OnPropertyChanged(nameof(HasChildren));
+        OnPropertyChanged(nameof(IsLowerBound));
+        OnPropertyChanged(nameof(HardLinkCountedUnder));
+        OnPropertyChanged(nameof(HardLinkToolTip));
+    }
 }
