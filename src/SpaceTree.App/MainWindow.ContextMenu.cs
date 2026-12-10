@@ -68,6 +68,10 @@ public partial class MainWindow : IClipboard
         view.SelectedRows.CollectionChanged += SelectedRows_CollectionChanged;
         view.PropertyChanged += View_PropertyChanged;
         _selectionView = view;
+
+        // A new view starts without a Filter.
+        _filterTimer.Stop();
+        FilterBox.Text = "";
         var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, new ShellOperations(), new UserPrompts(this)), RefreshVolumeFor(root));
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
@@ -77,6 +81,13 @@ public partial class MainWindow : IClipboard
     /// <summary>Show in tree: <see cref="TreeViewModel.ScrollToPath"/> was set, so the row with that path is brought into view.</summary>
     private void View_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        // The view dropped its Filter by itself (Show in tree of an Item the Filter hid): the box follows.
+        if (e.PropertyName == nameof(TreeViewModel.FilterPattern) && sender is TreeViewModel { IsFiltered: false } && FilterBox.Text.Length > 0)
+        {
+            _filterTimer.Stop();
+            FilterBox.Text = "";
+        }
+
         if (e.PropertyName != nameof(TreeViewModel.ScrollToPath) || sender is not TreeViewModel { ScrollToPath: { } path } view)
         {
             return;
@@ -292,11 +303,63 @@ public partial class MainWindow : IClipboard
     /// <summary>The Delete key Recycles the selection, through the same confirmation as the menu item.</summary>
     private void TreeGrid_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (e.Key == System.Windows.Input.Key.Escape && FilterBox.Text.Length > 0)
+        {
+            e.Handled = true;
+            ClearFilterBox();
+            return;
+        }
+
         if (e.Key == System.Windows.Input.Key.Delete && MenuViewModel is { } menu && menu.RecycleCommand.CanExecute(null))
         {
             e.Handled = true;
             menu.Target = null;
             menu.RecycleCommand.Execute(null);
+        }
+    }
+
+    private void FocusFilter_Executed(object sender, ExecutedRoutedEventArgs e)
+    {
+        FilterBox.Focus();
+        FilterBox.SelectAll();
+    }
+
+    /// <summary>The user typed in the Filter box: apply it once typing pauses.</summary>
+    private void FilterBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _filterTimer.Stop();
+        _filterTimer.Start();
+    }
+
+    private void FilterBox_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            e.Handled = true;
+            ClearFilterBox();
+        }
+    }
+
+    private void ClearFilterBox()
+    {
+        FilterBox.Text = "";
+        ApplyFilterNow();
+    }
+
+    /// <summary>Hands the box's text to the view as its Filter; an empty box restores the view from before it.</summary>
+    private void ApplyFilterNow()
+    {
+        _filterTimer.Stop();
+        if (ViewModel is not { } view)
+        {
+            return;
+        }
+
+        view.SetFilter(FilterBox.Text);
+        if (!view.IsFiltered && view.ScrollToPath is { } path)
+        {
+            ScrollToTop(view, path);
+            view.ScrollToPathHandled();
         }
     }
 }

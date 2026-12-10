@@ -21,9 +21,11 @@
     <Window.CommandBindings>
         <CommandBinding Command="{x:Static local:MainWindow.ToggleSidePaneCommand}"
                         Executed="ToggleSidePane_Executed" CanExecute="ToggleSidePane_CanExecute" />
+        <CommandBinding Command="{x:Static local:MainWindow.FocusFilterCommand}" Executed="FocusFilter_Executed" />
     </Window.CommandBindings>
     <Window.InputBindings>
         <KeyBinding Command="{x:Static local:MainWindow.ToggleSidePaneCommand}" Gesture="Ctrl+Shift+P" />
+        <KeyBinding Command="{x:Static local:MainWindow.FocusFilterCommand}" Gesture="Ctrl+F" />
     </Window.InputBindings>
     <DockPanel>
     <Menu DockPanel.Dock="Top">
@@ -79,6 +81,30 @@
                 </Style>
             </TextBlock.Style>
         </TextBlock>
+        <Grid DockPanel.Dock="Top" Margin="8,0,8,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid>
+                <TextBox x:Name="FilterBox" Padding="4,3" TextChanged="FilterBox_TextChanged" PreviewKeyDown="FilterBox_PreviewKeyDown" />
+                <!-- The placeholder: shown while the box is empty, never in the way of clicks. -->
+                <TextBlock Text="Filter by name (* and ? allowed)" Margin="8,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=FilterBox}" Value="">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <TextBlock Grid.Column="1" Text="{Binding FilterSummary}" Margin="12,0,0,0" VerticalAlignment="Center" />
+        </Grid>
         <Grid x:Name="PaneHost">
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="TreeColumn" Width="*" MinWidth="200" />
@@ -132,6 +158,19 @@
                                 <TextBlock Style="{StaticResource ItemIcon}" Text="&#xE753;" ToolTip="Cloud-only: not stored on this drive"
                                            Visibility="{Binding IsCloudOnly, Converter={StaticResource BoolToVisibility}}" />
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip="{Binding HardLinkToolTip}" />
+                                <!-- "(N matches)" for a collapsed folder while a Filter finds too many matches to expand. -->
+                                <TextBlock Text="{Binding MatchCountText}" Margin="6,0,0,0" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding MatchCountText}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                                 <TextBlock Text=" (access denied)" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Visibility="{Binding IsUnreadable, Converter={StaticResource BoolToVisibility}}" />
                                 <!-- Sync glyph, spinning while a Refresh of this folder runs. -->
