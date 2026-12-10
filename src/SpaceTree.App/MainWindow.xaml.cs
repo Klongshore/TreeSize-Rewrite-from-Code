@@ -50,8 +50,9 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        _pane = new ViewPaneViewModel(_settingsStore.Load(), SaveSettings);
+        _pane = new ViewPaneViewModel(_settingsStore.Load(), SavePaneSettings);
         InitializeComponent();
+        InitializeLiveUpdates();
         SidePaneMenuItem.DataContext = _pane;
         ViewPane.DataContext = _pane;
         _pane.PropertyChanged += (_, e) =>
@@ -84,6 +85,10 @@ public partial class MainWindow : Window
     /// <summary>%LOCALAPPDATA%\{AppInfo.Name}\Indexes: one Index file per Volume.</summary>
     private static string IndexFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "Indexes");
+
+    /// <summary>The pane saves its own copy of the settings: keep the Live updates choice, which it doesn't know about.</summary>
+    private void SavePaneSettings(AppSettings settings) =>
+        SaveSettings(settings with { LiveUpdates = _liveUpdates.IsEnabled });
 
     /// <summary>Remembering the settings is a courtesy: a folder that can't be written to must not break the app.</summary>
     private void SaveSettings(AppSettings settings)
@@ -151,6 +156,7 @@ public partial class MainWindow : Window
                 _catchUp = new CatchUpCoordinator(indexes, NtfsChangeJournal.TryOpen, _launch, _coordinator.IsAdministrator);
                 return _launch.Plan(scanRootPath);
             });
+            UpdateLiveUpdatesAvailability();
         }
         catch (Exception)
         {
@@ -256,6 +262,7 @@ public partial class MainWindow : Window
     private void ShowTree(ScanRoot root)
     {
         _shownRoot = root;
+        UpdateLiveUpdatesAvailability();
         Picker.Visibility = Visibility.Collapsed;
         TreePanel.Visibility = Visibility.Visible;
         ScanRootText.Text = root.Path;

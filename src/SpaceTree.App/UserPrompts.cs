@@ -6,7 +6,7 @@ using SpaceTree.Core;
 namespace SpaceTree.App;
 
 /// <summary>Recycle's confirmation and summary, as themed WPF windows (native message boxes don't follow dark mode).</summary>
-internal sealed class UserPrompts(Window owner) : IUserPrompts
+internal sealed class UserPrompts(Window owner, Func<IDisposable> suspendLiveUpdates) : IUserPrompts
 {
     private const int NamesShown = 10;
 
@@ -85,6 +85,9 @@ internal sealed class UserPrompts(Window owner) : IUserPrompts
             Owner = owner,
         };
         ok.Click += (_, _) => window.DialogResult = true;
-        return window.ShowDialog() == true;
+        using (suspendLiveUpdates())
+        {
+            return window.ShowDialog() == true;
+        }
     }
 }

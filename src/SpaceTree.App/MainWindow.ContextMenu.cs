@@ -73,7 +73,7 @@ public partial class MainWindow : IClipboard
         _filterTimer.Stop();
         FilterBox.Text = "";
         var shell = new ShellOperations();
-        var prompts = new UserPrompts(this);
+        var prompts = new UserPrompts(this, SuspendLiveUpdatesScope);
         var permanentDelete = new PermanentDeleteWorkflow(view, shell, prompts);
         var menu = new ContextMenuViewModel(view, this, new RecycleWorkflow(view, shell, prompts, permanentDelete), RefreshVolumeFor(root), permanentDelete);
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
@@ -255,7 +255,12 @@ public partial class MainWindow : IClipboard
     private void ShowShellMenu(ContextMenuViewModel menuViewModel, int x, int y, bool extended)
     {
         menuViewModel.Target ??= ViewModel?.SelectedRow;
-        new ItemContextMenu(RefreshAfterShellCommand, TreeGrid.ContextMenu).Show(TreeGrid, menuViewModel, new Point(x, y), extended);
+
+        // The Windows menu runs its own message loop and has no Opened/Closed events: suspend Live Updates around it.
+        using (SuspendLiveUpdatesScope())
+        {
+            new ItemContextMenu(RefreshAfterShellCommand, TreeGrid.ContextMenu).Show(TreeGrid, menuViewModel, new Point(x, y), extended);
+        }
     }
 
     /// <summary>After a Windows menu command (Rename, a move by an extension, …) the parent folders are Refreshed.</summary>
