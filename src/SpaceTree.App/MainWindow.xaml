@@ -75,7 +75,7 @@
                                 <TextBlock Style="{StaticResource ItemIcon}" Text="&#xE753;" ToolTip="Cloud-only: not stored on this drive"
                                            Visibility="{Binding IsCloudOnly, Converter={StaticResource BoolToVisibility}}" />
                                 <TextBlock Text="{Binding Name}" VerticalAlignment="Center" ToolTip="{Binding HardLinkToolTip}" />
-                                <TextBlock Text=" (access denied)" VerticalAlignment="Center" Foreground="Gray"
+                                <TextBlock Text=" (access denied)" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                            Visibility="{Binding IsUnreadable, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                         </DataTemplate>
