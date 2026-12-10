@@ -79,6 +79,7 @@ public partial class MainWindow : IClipboard
         var menu = new ContextMenuViewModel(view, this, recycle, RefreshVolumeFor(root), permanentDelete, folder => StartExport(ExportKind.Tree, folder));
         UseLargestFiles(view, recycle, permanentDelete, root);
         UseFileTypes(view);
+        UseTreemap(view);
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
         DataContext = view;
