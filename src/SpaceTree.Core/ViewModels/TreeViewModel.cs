@@ -25,6 +25,9 @@ public sealed class TreeViewModel : ObservableObject
     private ScanStatus _status;
     private long _itemsFound;
     private string? _currentPath;
+    private DateTimeOffset? _staleSince;
+    private bool _staleUpdateFailed;
+    private RowViewModel? _selectedRow;
 
     /// <summary>An empty view, ready for <see cref="ScanAsync"/>.</summary>
     public TreeViewModel()
@@ -65,9 +68,48 @@ public sealed class TreeViewModel : ObservableObject
     public bool IsScanning => Status == ScanStatus.Scanning;
 
     /// <summary>A warning to show above the tree, or null when there is none.</summary>
-    public string? Banner => Status != ScanStatus.Cancelled ? null
+    public string? Banner =>
+        StaleSince is { } staleSince
+            ? string.Format(
+                CultureInfo.CurrentCulture,
+                _staleUpdateFailed ? "Showing results from {0:g}: update failed" : "Showing results from {0:g}, updating…",
+                staleSince.DateTime)
+        : Status != ScanStatus.Cancelled ? null
         : _scannerTask?.IsFaulted == true ? "Scan failed: results incomplete"
         : "Scan cancelled: results incomplete";
+
+    /// <summary>True while the tree shown comes from an Index and the Scan that will replace it hasn't (see <see cref="MarkStale"/>).</summary>
+    public bool IsStale => StaleSince is not null;
+
+    /// <summary>When the Scan behind a Stale tree completed, in the user's local time; null when the tree isn't Stale.</summary>
+    public DateTimeOffset? StaleSince
+    {
+        get => _staleSince;
+        private set
+        {
+            if (SetProperty(ref _staleSince, value))
+            {
+                OnPropertyChanged(nameof(IsStale));
+                OnPropertyChanged(nameof(Banner));
+            }
+        }
+    }
+
+    /// <summary>The row selected in the grid; <see cref="ReplaceTree"/> selects the same path in the new tree.</summary>
+    public RowViewModel? SelectedRow
+    {
+        get => _selectedRow;
+        set => SetProperty(ref _selectedRow, value);
+    }
+
+    /// <summary>The topmost row the grid shows, kept up to date by the App so <see cref="ReplaceTree"/> can keep the scroll position.</summary>
+    public RowViewModel? FirstVisibleRow { get; set; }
+
+    /// <summary>
+    /// After <see cref="ReplaceTree"/>: the full path of the row to scroll to the top, the one that was first visible
+    /// (or its nearest ancestor still there); null when there is nothing to scroll to.
+    /// </summary>
+    public string? ScrollToPath { get; private set; }
 
     /// <summary>Items the Scan has found so far.</summary>
     public long ItemsFound
@@ -197,6 +239,104 @@ public sealed class TreeViewModel : ObservableObject
 
         return applied > 0;
     }
+
+    /// <summary>Marks the tree shown as Stale: results from an Index whose Scan completed at <paramref name="scannedAt"/> (local time).</summary>
+    public void MarkStale(DateTimeOffset scannedAt)
+    {
+        _staleUpdateFailed = false;
+        StaleSince = scannedAt;
+        OnPropertyChanged(nameof(Banner));
+    }
+
+    /// <summary>The Scan that was to replace the Stale tree was cancelled or failed: the Stale tree stays, and the banner says so.</summary>
+    public void MarkUpdateFailed()
+    {
+        if (!IsStale || _staleUpdateFailed)
+        {
+            return;
+        }
+
+        _staleUpdateFailed = true;
+        OnPropertyChanged(nameof(Banner));
+    }
+
+    /// <summary>
+    /// Shows <paramref name="newTree"/> in place of the current tree and ends the Stale state. The folders that were expanded,
+    /// the selection and the first visible row are found again by their path below the Scan Root (ignoring case), so a
+    /// Volume back under another drive letter keeps them; those no longer there are dropped.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">This view model is running a live Scan.</exception>
+    public void ReplaceTree(ItemTree newTree)
+    {
+        ArgumentNullException.ThrowIfNull(newTree);
+        if (_sink is not null)
+        {
+            throw new InvalidOperationException("A tree filled by a live Scan can't be replaced.");
+        }
+
+        var expanded = Rows.Where(r => r.IsExpanded).Select(r => PathBelowRoot(r.Item)).ToList();
+        var selected = SelectedRow is { } selectedRow ? PathBelowRoot(selectedRow.Item) : null;
+        var firstVisible = FirstVisibleRow is { } firstVisibleRow ? PathBelowRoot(firstVisibleRow.Item) : null;
+
+        SelectedRow = null;
+        FirstVisibleRow = null;
+        Rows.Clear();
+        Tree = newTree;
+        var root = new RowViewModel(newTree.Root, level: 0);
+        Rows.Add(root);
+
+        // Rows were in display order, so every expanded folder's parent is expanded (and its row visible) before it.
+        foreach (var path in expanded)
+        {
+            if (Find(newTree.Root, path) is (var item, Whole: true) && RowOf(item) is { } row)
+            {
+                Expand(row);
+            }
+        }
+
+        if (selected is not null && Find(newTree.Root, selected) is (var selectedItem, Whole: true))
+        {
+            SelectedRow = RowOf(selectedItem);
+        }
+
+        ScrollToPath = firstVisible is not null ? Find(newTree.Root, firstVisible).Item.FullPath : null;
+        StaleSince = null;
+        _staleUpdateFailed = false;
+    }
+
+    /// <summary>The Names from just below the Scan Root down to <paramref name="item"/>.</summary>
+    private static List<string> PathBelowRoot(Item item)
+    {
+        var names = new List<string>();
+        for (; item.Parent is not null; item = item.Parent)
+        {
+            names.Add(item.Name);
+        }
+
+        names.Reverse();
+        return names;
+    }
+
+    /// <summary>Follows <paramref name="path"/> down from <paramref name="root"/> as far as it exists (ignoring case).</summary>
+    /// <returns>The deepest Item found (<paramref name="root"/> when not even the first Name exists), and whether all of the path was.</returns>
+    private static (Item Item, bool Whole) Find(Item root, List<string> path)
+    {
+        var item = root;
+        foreach (var name in path)
+        {
+            var child = item.Children?.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (child is null)
+            {
+                return (item, false);
+            }
+
+            item = child;
+        }
+
+        return (item, true);
+    }
+
+    private RowViewModel? RowOf(Item item) => Rows.FirstOrDefault(r => ReferenceEquals(r.Item, item));
 
     /// <summary>Inserts the row's sorted children directly below it. Does nothing if it has none or is already expanded.</summary>
     public void Expand(RowViewModel row)
