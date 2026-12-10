@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using SpaceTree.Core;
+using static SpaceTree.Scanners.NativeMethods;
 
 namespace SpaceTree.Scanners;
 
@@ -62,10 +64,10 @@ public sealed class WalkScanner : IScanner
                     continue;
                 }
 
-                // Junctions and symbolic links to folders are not entered; #9 turns them into Link Items.
-                sink.Add(entry.IsFolder
-                    ? new ItemRecord(id, folder.Id, entry.Name, 0, 0, entry.LastModifiedUtc, ItemFlags.Folder, entry.FileId)
-                    : new ItemRecord(id, folder.Id, entry.Name, entry.SizeOnDisk, entry.LogicalSize, entry.LastModifiedUtc, ItemFlags.None, entry.FileId));
+                // Junctions and symbolic links become Link Items and are never entered.
+                var folderPath = folder.Path;
+                var name = entry.Name;
+                sink.Add(ToRecord(entry, id, folder.Id, () => CompressedFileSize(Path.Join(folderPath, name))));
                 itemsFound++;
             }
 
@@ -73,6 +75,59 @@ public sealed class WalkScanner : IScanner
         }
 
         return new ScanOutcome(ScanKind.Walk, Completed: true, Journal: null);
+    }
+
+    /// <summary>
+    /// The record for an entry that is not entered: a file or a Link. A Link has size 0. A compressed or sparse
+    /// file's Size on Disk comes from <paramref name="compressedFileSize"/> (null when it can't be read). A
+    /// cloud-only file keeps the listing's sizes and <paramref name="compressedFileSize"/> is never called, so
+    /// nothing can make OneDrive download it.
+    /// </summary>
+    internal static ItemRecord ToRecord(in DirectoryEntry entry, ulong id, ulong parentId, Func<long?> compressedFileSize)
+    {
+        if (entry.IsFolder || entry.IsLink)
+        {
+            // Folders report 0: Core computes their totals. Links are never followed, so they have no size.
+            var flags = (entry.IsFolder ? ItemFlags.Folder : ItemFlags.None) | (entry.IsLink ? ItemFlags.Link : ItemFlags.None);
+            return new ItemRecord(id, parentId, entry.Name, 0, 0, entry.LastModifiedUtc, flags, entry.FileId);
+        }
+
+        var fileFlags = ItemFlags.None;
+        var sizeOnDisk = entry.SizeOnDisk;
+        if (Has(entry, FILE_ATTRIBUTE_COMPRESSED))
+        {
+            fileFlags |= ItemFlags.Compressed;
+        }
+
+        if (Has(entry, FILE_ATTRIBUTE_SPARSE_FILE))
+        {
+            fileFlags |= ItemFlags.Sparse;
+        }
+
+        if (Has(entry, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) || Has(entry, FILE_ATTRIBUTE_RECALL_ON_OPEN) || Has(entry, FILE_ATTRIBUTE_OFFLINE))
+        {
+            fileFlags |= ItemFlags.CloudOnly;
+        }
+        else if ((fileFlags & (ItemFlags.Compressed | ItemFlags.Sparse)) != 0)
+        {
+            sizeOnDisk = compressedFileSize() ?? sizeOnDisk;
+        }
+
+        return new ItemRecord(id, parentId, entry.Name, sizeOnDisk, entry.LogicalSize, entry.LastModifiedUtc, fileFlags, entry.FileId);
+    }
+
+    private static bool Has(in DirectoryEntry entry, uint attribute) => (entry.Attributes & attribute) != 0;
+
+    /// <summary>The real allocation of a compressed or sparse file, from <c>GetCompressedFileSizeW</c>; null on failure.</summary>
+    private static long? CompressedFileSize(string path)
+    {
+        var low = GetCompressedFileSize(DirectoryLister.ToExtendedPath(path), out var high);
+        if (low == INVALID_FILE_SIZE && Marshal.GetLastPInvokeError() != 0)
+        {
+            return null;
+        }
+
+        return (long)((ulong)high << 32 | low);
     }
 
     /// <summary>The Scan Root's last write time; if even that can't be read, listing it fails too and it is reported Unreadable.</summary>

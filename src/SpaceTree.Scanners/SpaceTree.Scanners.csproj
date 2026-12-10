@@ -9,4 +9,8 @@
     <ProjectReference Include="..\SpaceTree.Core\SpaceTree.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="SpaceTree.Scanners.Tests" />
+  </ItemGroup>
+
 </Project>
