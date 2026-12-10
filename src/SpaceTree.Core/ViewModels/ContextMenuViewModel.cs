@@ -39,7 +39,8 @@ public sealed class ContextMenuViewModel
     private Task RefreshAsync() =>
         (Target ?? _tree.SelectedRow) is { } row ? _tree.RefreshFolderAsync(row.Item.FullPath) : Task.CompletedTask;
 
-    private Task RecycleAsync()
+    /// <summary>The Items the menu acts on: the selected rows, or the target row when none is selected.</summary>
+    public IReadOnlyList<Item> TargetItems()
     {
         var items = _tree.SelectedRows.Select(r => r.Item).ToList();
         if (items.Count == 0 && Target is { } target)
@@ -47,8 +48,10 @@ public sealed class ContextMenuViewModel
             items.Add(target.Item);
         }
 
-        return _recycle is null ? Task.CompletedTask : _recycle.RunAsync(items);
+        return items;
     }
+
+    private Task RecycleAsync() => _recycle is null ? Task.CompletedTask : _recycle.RunAsync(TargetItems());
 
     private void CopyPath()
     {
