@@ -311,4 +311,17 @@ public sealed class TreeViewModelFilterTests
         Assert.AreEqual("d.txt", view.SelectedRow?.Name);
         Assert.IsFalse(view.Rows.Any(r => r.Name == "e.txt"));
     }
+
+    [TestMethod]
+    public void given_filter_when_tree_is_replaced_then_rows_and_summary_follow_the_new_tree_at_once()
+    {
+        var view = new TreeViewModel(SampleTree());
+        view.SetFilter("*.txt");
+        view.MarkStale(DateTimeOffset.UtcNow);
+
+        view.ReplaceTree(Build(Folder(1, 0, @"C:\"), Folder(2, 1, "docs"), File(3, 2, "new.txt", 100)));
+
+        CollectionAssert.AreEqual(new[] { @"C:\", "docs", "new.txt" }, Names(view));
+        Assert.AreEqual("1 match, 100 bytes on disk", view.FilterSummary);
+    }
 }

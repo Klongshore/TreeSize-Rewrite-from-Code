@@ -41,8 +41,6 @@ public sealed partial class TreeViewModel
 
     private void InitializeFilter(TimeProvider? time)
     {
-        // The throttle's timer fires on a pool thread: the re-apply is posted back to the thread that made this view model.
-        _uiContext = SynchronizationContext.Current;
         _filterThrottle = new TreeChangeThrottle(time ?? TimeProvider.System, FilterReapplyInterval, PostFilterReapply);
         TreeChanged += (_, _) =>
         {
@@ -83,6 +81,9 @@ public sealed partial class TreeViewModel
             return;
         }
 
+        // The throttle's timer fires on a pool thread: a re-apply is posted back to the UI thread, which is the one that sets the Filter
+        // (a view model may well be built on another thread, so its construction says nothing).
+        _uiContext ??= SynchronizationContext.Current;
         var starting = !IsFiltered;
         var view = SaveView();
         if (starting)
@@ -207,6 +208,26 @@ public sealed partial class TreeViewModel
         Rows.Clear();
         Rows.InsertRange(0, rows);
         RestoreSelection(view);
+        if (keepExpansion)
+        {
+            ScrollToPath = view.FirstVisible is not null ? Find(tree.Root, view.FirstVisible).Item.FullPath : null;
+        }
+    }
+
+    /// <summary>
+    /// The tree changed and its rows are about to be rebuilt (<see cref="RestoreView"/>): finds the matches in the new tree first,
+    /// so the rows and the summary don't show matches of the old one.
+    /// </summary>
+    private void RefreshFilterResult()
+    {
+        if (_filterMatcher is null || Tree is not { } tree)
+        {
+            return;
+        }
+
+        _filterResult = FilterResult.Compute(tree.Root, _filterMatcher);
+        _showMatchCounts = _filterResult.Matches.Count > ExpandLimit;
+        OnPropertyChanged(nameof(FilterSummary));
     }
 
     /// <summary>"(N matches)" for a folder with matches below it while the Filter finds too many to expand; otherwise null.</summary>

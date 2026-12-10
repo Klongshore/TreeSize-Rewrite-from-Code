@@ -619,6 +619,7 @@ public sealed partial class TreeViewModel : ObservableObject
     private void RestoreView(ViewPaths view)
     {
         var tree = Tree!;
+        RefreshFilterResult();
         SelectedRow = null;
         SelectedRows.Clear();
         FirstVisibleRow = null;
