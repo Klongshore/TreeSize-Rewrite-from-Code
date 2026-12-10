@@ -48,6 +48,8 @@
         </TextBlock>
         <DataGrid x:Name="TreeGrid"
                   ItemsSource="{Binding Rows}"
+                  SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                  ScrollViewer.ScrollChanged="TreeGrid_ScrollChanged"
                   AutoGenerateColumns="False"
                   EnableRowVirtualization="True"
                   VirtualizingPanel.VirtualizationMode="Recycling"

@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using SpaceTree.Core;
 using SpaceTree.Core.ViewModels;
@@ -24,28 +26,131 @@ public partial class MainWindow : Window
     private readonly Stopwatch _scanStopwatch = new();
     private VolumePickerViewModel? _picker;
 
+    /// <summary>Null until launch has opened the Index folder, and for good if it couldn't: Scans then aren't saved.</summary>
+    private LaunchCoordinator? _launch;
+
+    /// <summary>The Scan Root of the live Scan shown, saved as its Volume's Index once the Scan completes.</summary>
+    private ScanRoot? _liveScanRoot;
+
     public MainWindow()
     {
         InitializeComponent();
         Title = AppInfo.Name;
         _applyTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = ApplyInterval };
         _applyTimer.Tick += ApplyTimer_Tick;
-
-        Loaded += (_, _) =>
-        {
-            var scanRootPath = ScanRootArgument.Parse(Environment.GetCommandLineArgs()[1..]);
-            if (scanRootPath is null)
-            {
-                ShowPicker();
-            }
-            else
-            {
-                StartScan(scanRootPath);
-            }
-        };
+        Loaded += MainWindow_Loaded;
     }
 
+    /// <summary>%LOCALAPPDATA%\{AppInfo.Name}\Indexes: one Index file per Volume.</summary>
+    private static string IndexFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "Indexes");
+
     private TreeViewModel? ViewModel => DataContext as TreeViewModel;
+
+    /// <summary>Scans the command-line Scan Root, else reopens the last-used Volume's Index Stale, else shows the picker.</summary>
+    private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        var scanRootPath = ScanRootArgument.Parse(Environment.GetCommandLineArgs()[1..]);
+        LaunchPlan plan;
+        try
+        {
+            // Loading an Index and listing the Volumes read the disk: keep the window responsive meanwhile.
+            plan = await Task.Run(() =>
+            {
+                _launch = new LaunchCoordinator(new IndexStore(IndexFolder, TimeProvider.System), _volumes, _ => _scanner, TimeProvider.System);
+                return _launch.Plan(scanRootPath);
+            });
+        }
+        catch (Exception)
+        {
+            // No Index folder or no readable Index: launch as if there had never been one.
+            plan = scanRootPath is null ? new LaunchPlan.ShowPicker() : new LaunchPlan.Scan(scanRootPath);
+        }
+
+        switch (plan)
+        {
+            case LaunchPlan.Scan scan:
+                StartScan(scan.ScanRootPath);
+                break;
+            case LaunchPlan.ShowIndex index when _launch is not null:
+                ShowStale(_launch, index.ScanRoot, index.View);
+                break;
+            default:
+                ShowPicker();
+                break;
+        }
+    }
+
+    /// <summary>Shows an Index's tree, marked Stale, while a background Scan of the same Scan Root builds the tree that replaces it.</summary>
+    private async void ShowStale(LaunchCoordinator launch, ScanRoot root, TreeViewModel view)
+    {
+        var ct = _scans.Start();
+        ShowTree(root);
+        _liveScanRoot = null;
+        DataContext = view;
+        await launch.UpdateAsync(view, root, ct);
+        if (!ct.IsCancellationRequested && view.ScrollToPath is { } path)
+        {
+            ScrollToTop(view, path);
+        }
+    }
+
+    /// <summary>Scrolls so the row with <paramref name="path"/> is the first visible one, as it was before a tree swap.</summary>
+    private void ScrollToTop(TreeViewModel view, string path)
+    {
+        var index = -1;
+        for (var i = 0; i < view.Rows.Count; i++)
+        {
+            if (view.Rows[i].Item.FullPath == path)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        if (index >= 0 && FindScrollViewer(TreeGrid) is { } scrollViewer)
+        {
+            // The grid virtualises with item-based scrolling, so a vertical offset counts rows.
+            TreeGrid.UpdateLayout();
+            scrollViewer.ScrollToVerticalOffset(index);
+        }
+    }
+
+    /// <summary>Keeps <see cref="TreeViewModel.FirstVisibleRow"/> current, so a tree swap can keep the scroll position.</summary>
+    private void TreeGrid_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (ViewModel is { } view && e.OriginalSource is ScrollViewer { CanContentScroll: true })
+        {
+            var index = (int)e.VerticalOffset;
+            view.FirstVisibleRow = index >= 0 && index < view.Rows.Count ? view.Rows[index] : null;
+        }
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject element)
+    {
+        if (element is ScrollViewer scrollViewer)
+        {
+            return scrollViewer;
+        }
+
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+        {
+            if (FindScrollViewer(VisualTreeHelper.GetChild(element, i)) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    private void ShowTree(ScanRoot root)
+    {
+        Picker.Visibility = Visibility.Collapsed;
+        TreePanel.Visibility = Visibility.Visible;
+        ScanRootText.Text = root.Path;
+        StatusText.Text = "";
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -97,10 +202,8 @@ public partial class MainWindow : Window
     private async void StartScan(ScanRoot root)
     {
         var ct = _scans.Start();
-        Picker.Visibility = Visibility.Collapsed;
-        TreePanel.Visibility = Visibility.Visible;
-        ScanRootText.Text = root.Path;
-        StatusText.Text = "";
+        ShowTree(root);
+        _liveScanRoot = root;
         var viewModel = new TreeViewModel();
         DataContext = viewModel;
 
@@ -150,6 +253,12 @@ public partial class MainWindow : Window
             _applyTimer.Stop();
             if (viewModel.Status == ScanStatus.Completed)
             {
+                if (_launch is not null && _liveScanRoot is { } root)
+                {
+                    // Written on the UI thread: nothing may re-sort the tree while it is being saved.
+                    _launch.SaveIfCompleted(viewModel, root);
+                }
+
                 StatusText.Text = string.Format(CultureInfo.CurrentCulture, "Scanned in {0:F1} s", _scanStopwatch.Elapsed.TotalSeconds);
             }
         }

@@ -31,7 +31,7 @@ public sealed class Item
     public IReadOnlyList<Item>? Children => _children;
 
     /// <summary>The Item's own name; for the Scan Root, its full path.</summary>
-    public string Name { get; }
+    public string Name { get; internal set; }
 
     /// <summary>The Scan Root's path joined with every Name below it, built by walking up the parents.</summary>
     public string FullPath
