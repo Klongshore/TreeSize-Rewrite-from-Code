@@ -19,13 +19,17 @@ internal static partial class NativeMethods
     public const int FindExSearchNameMatch = 0;
     public const uint FIND_FIRST_EX_LARGE_FETCH = 2;
 
+    public const int ERROR_INVALID_FUNCTION = 1;
     public const int ERROR_FILE_NOT_FOUND = 2;
     public const int ERROR_NO_MORE_FILES = 18;
     public const int ERROR_NOT_SUPPORTED = 50;
     public const int ERROR_INVALID_PARAMETER = 87;
+    public const int ERROR_INVALID_LEVEL = 124;
 
     public const uint FILE_ATTRIBUTE_DIRECTORY = 0x10;
     public const uint FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+    public const uint IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003;
+    public const uint IO_REPARSE_TAG_SYMLINK = 0xA000000C;
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial SafeFileHandle CreateFile(
@@ -65,6 +69,7 @@ internal static partial class NativeMethods
         public uint LastWriteTimeHigh;
         public uint FileSizeHigh;
         public uint FileSizeLow;
+        /// <summary>The reparse tag when the reparse-point attribute is set.</summary>
         public uint Reserved0;
         public uint Reserved1;
         public fixed char FileName[260];

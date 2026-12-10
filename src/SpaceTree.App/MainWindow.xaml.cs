@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         }
 
         ChooseFolderButton.IsEnabled = false;
+        DataContext = null;
         StatusText.Text = "Scanning…";
         try
         {
@@ -43,28 +44,38 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Walk Scans the folder in the background, then builds the tree on the UI thread.</summary>
-    private async Task<TreeViewModel> ScanAsync(string folder)
+    /// <summary>Walk Scans the folder and builds its tree in the background; the view model is created on the UI thread.</summary>
+    private async Task<TreeViewModel?> ScanAsync(string folder)
     {
         // The Volume picker (#7) fills in real Volume details; a folder Scan only needs the path for now.
         var volume = new VolumeInfo(Path.GetPathRoot(folder) ?? folder, "", "", VolumeKind.Unknown, 0, 0, "");
         var sink = new ConcurrentQueueItemSink();
         var stopwatch = Stopwatch.StartNew();
-        await Task.Run(() => _scanner.ScanAsync(new ScanRoot(folder, volume), sink, progress: null, CancellationToken.None));
-
-        var builder = new ItemTreeBuilder();
-        var count = 0;
-        while (sink.Records.TryDequeue(out var record))
+        var outcome = await _scanner.ScanAsync(new ScanRoot(folder, volume), sink, progress: null, CancellationToken.None);
+        if (!outcome.Completed)
         {
-            builder.Add(record);
-            count++;
+            StatusText.Text = "Scan cancelled";
+            return null;
         }
 
-        var viewModel = new TreeViewModel(builder.Build());
+        var (tree, count) = await Task.Run(() =>
+        {
+            // The tree is single-threaded: only this task touches it until it is handed to the UI thread.
+            var builder = new ItemTreeBuilder();
+            var added = 0;
+            while (sink.Records.TryDequeue(out var record))
+            {
+                builder.Add(record);
+                added++;
+            }
+
+            return (builder.Build(), added);
+        });
+
         stopwatch.Stop();
         StatusText.Text = string.Format(
             CultureInfo.CurrentCulture, "{0:N0} Items, scanned in {1:F1} s", count, stopwatch.Elapsed.TotalSeconds);
-        return viewModel;
+        return new TreeViewModel(tree);
     }
 
     private void ExpandToggle_Click(object sender, RoutedEventArgs e)

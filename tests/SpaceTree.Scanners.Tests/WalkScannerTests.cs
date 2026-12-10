@@ -108,6 +108,29 @@ public sealed class WalkScannerTests
     }
 
     [TestMethod]
+    public async Task given_a_junction_to_a_folder_when_walk_scanned_then_it_is_reported_but_not_entered()
+    {
+        CreateFile(@"Target\data.bin", 100);
+        var junction = Path.Combine(_scanRootPath, "Junction");
+        using (var mklink = System.Diagnostics.Process.Start(
+                   new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{Path.Combine(_scanRootPath, "Target")}\"")
+                   {
+                       UseShellExecute = false,
+                       CreateNoWindow = true,
+                   })!)
+        {
+            await mklink.WaitForExitAsync();
+            Assert.AreEqual(0, mklink.ExitCode, "mklink /J failed");
+        }
+
+        var (_, records) = await ScanAsync(CancellationToken.None);
+
+        CollectionAssert.AreEquivalent(
+            new[] { "|Folder|0", "Target|Folder|0", @"Target\data.bin|None|100", "Junction|Folder|0" },
+            Describe(records));
+    }
+
+    [TestMethod]
     public async Task given_a_cancelled_token_when_walk_scanned_then_the_scan_is_not_completed()
     {
         CreateFile("file.txt", 1);

@@ -23,7 +23,7 @@ public sealed class WalkScanner : IScanner
         var lister = new DirectoryLister(rootPath);
         var entries = new List<DirectoryEntry>();
         var pending = new Stack<PendingFolder>();
-        pending.Push(new PendingFolder(rootPath, ScanRootId, 0, rootPath, Directory.GetLastWriteTimeUtc(rootPath), FileId: 0));
+        pending.Push(new PendingFolder(rootPath, ScanRootId, 0, rootPath, ScanRootLastModifiedUtc(rootPath), FileId: 0));
         var nextId = ScanRootId + 1;
         long itemsFound = 0;
 
@@ -56,13 +56,13 @@ public sealed class WalkScanner : IScanner
             foreach (var entry in entries)
             {
                 var id = nextId++;
-                if (entry.IsFolder && !entry.IsReparsePoint)
+                if (entry.IsFolder && !entry.IsLink)
                 {
                     pending.Push(new PendingFolder(Path.Join(folder.Path, entry.Name), id, folder.Id, entry.Name, entry.LastModifiedUtc, entry.FileId));
                     continue;
                 }
 
-                // Folders behind reparse points (junctions, symbolic links, ...) are not entered; #9 refines this.
+                // Junctions and symbolic links to folders are not entered; #9 turns them into Link Items.
                 sink.Add(entry.IsFolder
                     ? new ItemRecord(id, folder.Id, entry.Name, 0, 0, entry.LastModifiedUtc, ItemFlags.Folder, entry.FileId)
                     : new ItemRecord(id, folder.Id, entry.Name, entry.SizeOnDisk, entry.LogicalSize, entry.LastModifiedUtc, ItemFlags.None, entry.FileId));
@@ -73,6 +73,19 @@ public sealed class WalkScanner : IScanner
         }
 
         return new ScanOutcome(ScanKind.Walk, Completed: true, Journal: null);
+    }
+
+    /// <summary>The Scan Root's last write time; if even that can't be read, listing it fails too and it is reported Unreadable.</summary>
+    private static DateTime ScanRootLastModifiedUtc(string rootPath)
+    {
+        try
+        {
+            return Directory.GetLastWriteTimeUtc(rootPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return DateTime.MinValue;
+        }
     }
 
     private readonly record struct PendingFolder(

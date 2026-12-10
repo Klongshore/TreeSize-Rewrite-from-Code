@@ -6,11 +6,14 @@ namespace SpaceTree.Scanners;
 
 /// <summary>One entry of a folder listing.</summary>
 internal readonly record struct DirectoryEntry(
-    string Name, uint Attributes, long LogicalSize, long SizeOnDisk, DateTime LastModifiedUtc, ulong FileId)
+    string Name, uint Attributes, uint ReparseTag, long LogicalSize, long SizeOnDisk, DateTime LastModifiedUtc, ulong FileId)
 {
     public bool IsFolder => (Attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
-    public bool IsReparsePoint => (Attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+    /// <summary>A junction or symbolic link. Other reparse points (OneDrive, deduplication, ...) are ordinary Items.</summary>
+    public bool IsLink =>
+        (Attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        && ReparseTag is IO_REPARSE_TAG_MOUNT_POINT or IO_REPARSE_TAG_SYMLINK;
 }
 
 /// <summary>
@@ -28,6 +31,7 @@ internal sealed class DirectoryLister(string scanRootPath)
     private const int AllocationSizeAt = 48;
     private const int FileAttributesAt = 56;
     private const int FileNameLengthAt = 60;
+    private const int EaSizeAt = 64; // holds the reparse tag when the reparse-point attribute is set
     private const int FileIdAt = 96;
     private const int FileNameAt = 104;
 
@@ -52,7 +56,9 @@ internal sealed class DirectoryLister(string scanRootPath)
         }
 
         var error = ListByHandle(handle, entries);
-        if (error is ERROR_INVALID_PARAMETER or ERROR_NOT_SUPPORTED)
+        // Some network and FAT drives reject the by-handle listing; ERROR_INVALID_FUNCTION and
+        // ERROR_INVALID_LEVEL come from redirectors and third-party file systems that do the same.
+        if (error is ERROR_INVALID_PARAMETER or ERROR_NOT_SUPPORTED or ERROR_INVALID_FUNCTION or ERROR_INVALID_LEVEL)
         {
             entries.Clear();
             error = ListByFind(folderPath, entries);
@@ -64,6 +70,7 @@ internal sealed class DirectoryLister(string scanRootPath)
     /// <summary>Adds the <c>\\?\</c> prefix so paths longer than 260 characters work.</summary>
     internal static string ToExtendedPath(string path) =>
         path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path
+        : path.StartsWith(@"\\.\", StringComparison.Ordinal) ? @"\\?\" + path[4..]
         : path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..]
         : @"\\?\" + path;
 
@@ -99,6 +106,7 @@ internal sealed class DirectoryLister(string scanRootPath)
                 entries.Add(new DirectoryEntry(
                     name,
                     BinaryPrimitives.ReadUInt32LittleEndian(entry[FileAttributesAt..]),
+                    BinaryPrimitives.ReadUInt32LittleEndian(entry[EaSizeAt..]),
                     BinaryPrimitives.ReadInt64LittleEndian(entry[EndOfFileAt..]),
                     BinaryPrimitives.ReadInt64LittleEndian(entry[AllocationSizeAt..]),
                     FromFileTime(BinaryPrimitives.ReadInt64LittleEndian(entry[LastWriteTimeAt..])),
@@ -143,6 +151,7 @@ internal sealed class DirectoryLister(string scanRootPath)
             entries.Add(new DirectoryEntry(
                 name,
                 data.FileAttributes,
+                ReparseTag: data.Reserved0,
                 logicalSize,
                 RoundUp(logicalSize, clusterSize),
                 FromFileTime((long)((ulong)data.LastWriteTimeHigh << 32 | data.LastWriteTimeLow)),
