@@ -12,22 +12,27 @@ public sealed class FilterMatcher
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(100);
 
     private readonly string _substring;
-    /// <summary>After this many names a wildcard is compiled: building the compiled form costs more than it saves on a small tree.</summary>
-    private const int CompileAfter = 20_000;
-
-    private Regex? _wildcard;
-    private readonly TimeSpan _timeout;
-    private int _checked;
-
-    private FilterMatcher(string substring, Regex? wildcard, TimeSpan timeout)
+    private enum Shape
     {
-        _substring = substring;
+        Substring,
+        Prefix,
+        Suffix,
+        Regex,
+    }
+
+    private readonly Shape _shape;
+    private readonly Regex? _wildcard;
+
+    private FilterMatcher(string pattern, string text, Shape shape, Regex? wildcard)
+    {
+        Pattern = pattern;
+        _substring = text;
+        _shape = shape;
         _wildcard = wildcard;
-        _timeout = timeout;
     }
 
     /// <summary>The trimmed pattern this matcher was made from.</summary>
-    public string Pattern => _substring;
+    public string Pattern { get; }
 
     /// <summary>A matcher for <paramref name="pattern"/>; null when it is null, empty or only white space.</summary>
     public static FilterMatcher? Create(string? pattern) => Create(pattern, RegexTimeout);
@@ -42,32 +47,49 @@ public sealed class FilterMatcher
 
         if (trimmed.AsSpan().IndexOfAny('*', '?') < 0)
         {
-            return new FilterMatcher(trimmed, null, regexTimeout);
+            return new FilterMatcher(trimmed, trimmed, Shape.Substring, null);
+        }
+
+        // "*.bin", "report*" and "*mid*" are by far the commonest wildcards: plain string tests, much quicker than a regex
+        // over a million names, with the same result.
+        var body = trimmed.Trim('*');
+        if (body.Length > 0 && body.AsSpan().IndexOfAny('*', '?') < 0)
+        {
+            var star = (trimmed[0] == '*', trimmed[^1] == '*');
+            switch (star)
+            {
+                case (true, true):
+                    return new FilterMatcher(trimmed, body, Shape.Substring, null);
+                case (true, false):
+                    return new FilterMatcher(trimmed, body, Shape.Suffix, null);
+                case (false, true):
+                    return new FilterMatcher(trimmed, body, Shape.Prefix, null);
+            }
         }
 
         var regex = new Regex(
             "^" + Regex.Escape(trimmed).Replace("\\*", ".*").Replace("\\?", ".") + "$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
             regexTimeout);
-        return new FilterMatcher(trimmed, regex, regexTimeout);
+        return new FilterMatcher(trimmed, trimmed, Shape.Regex, regex);
     }
 
     /// <summary>True when <paramref name="name"/> matches. A wildcard match that times out counts as no match.</summary>
     public bool IsMatch(string name)
     {
-        if (_wildcard is null)
+        switch (_shape)
         {
-            return name.Contains(_substring, StringComparison.OrdinalIgnoreCase);
-        }
-
-        if (++_checked == CompileAfter)
-        {
-            _wildcard = new Regex(_wildcard.ToString(), _wildcard.Options | RegexOptions.Compiled, _timeout);
+            case Shape.Substring:
+                return name.Contains(_substring, StringComparison.OrdinalIgnoreCase);
+            case Shape.Prefix:
+                return name.StartsWith(_substring, StringComparison.OrdinalIgnoreCase);
+            case Shape.Suffix:
+                return name.EndsWith(_substring, StringComparison.OrdinalIgnoreCase);
         }
 
         try
         {
-            return _wildcard.IsMatch(name);
+            return _wildcard!.IsMatch(name);
         }
         catch (RegexMatchTimeoutException)
         {

@@ -79,4 +79,14 @@ public sealed class FilterMatcherTests
 
         Assert.IsFalse(matcher.IsMatch(new string('a', 60)));
     }
+
+    [TestMethod]
+    public void given_prefix_and_contains_wildcards_when_matching_then_they_are_anchored_as_written()
+    {
+        Assert.IsFalse(FilterMatcher.Create("ep*")!.IsMatch("Report.docx"));
+        Assert.IsTrue(FilterMatcher.Create("rep*")!.IsMatch("REPORT.docx"));
+        Assert.IsFalse(FilterMatcher.Create("*port")!.IsMatch("report.docx"));
+        Assert.IsTrue(FilterMatcher.Create("*port*")!.IsMatch("report.docx"));
+        Assert.IsTrue(FilterMatcher.Create("*")!.IsMatch("anything"));
+    }
 }
