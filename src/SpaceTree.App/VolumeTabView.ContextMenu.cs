@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Interop;
 using CommunityToolkit.Mvvm.Input;
 using SpaceTree.Core;
 using SpaceTree.Core.ViewModels;
@@ -14,7 +13,7 @@ using SpaceTree.Scanners;
 namespace SpaceTree.App;
 
 /// <summary>Multi-select and the app's own right-click menu: Refresh, Copy path and Recycle….</summary>
-public partial class MainWindow : IClipboard
+internal sealed partial class VolumeTabView : IClipboard
 {
     /// <summary>The view whose <see cref="TreeViewModel.SelectedRows"/> the grid's selection is mirrored to.</summary>
     private TreeViewModel? _selectionView;
@@ -36,6 +35,8 @@ public partial class MainWindow : IClipboard
     /// </summary>
     private void UseView(TreeViewModel view, ScanRoot root)
     {
+        // The tab takes the new Scan Root and tree before the grid is wired to them.
+        _vm.SwitchTo(root, view);
         if (_selectionView is not null)
         {
             _selectionView.SelectedRows.CollectionChanged -= SelectedRows_CollectionChanged;
@@ -60,7 +61,7 @@ public partial class MainWindow : IClipboard
         // A finished Refresh is part of the Index too: copied here, written on another thread.
         view.FolderRefreshed += (_, _) =>
         {
-            if (_launch is { } launch)
+            if (_host.Launch is { } launch)
             {
                 _ = launch.SaveRefreshedAsync(view, root);
             }
@@ -72,17 +73,17 @@ public partial class MainWindow : IClipboard
         // A new view starts without a Filter.
         _filterTimer.Stop();
         FilterBox.Text = "";
+        _vm.FilterText = "";
         var shell = new ShellOperations();
-        var prompts = new UserPrompts(this, SuspendLiveUpdatesScope);
+        var prompts = _host.Prompts;
         var permanentDelete = new PermanentDeleteWorkflow(view, shell, prompts);
         var recycle = new RecycleWorkflow(view, shell, prompts, permanentDelete);
-        var menu = new ContextMenuViewModel(view, this, recycle, RefreshVolumeFor(root), permanentDelete, folder => StartExport(ExportKind.Tree, folder));
+        var menu = new ContextMenuViewModel(view, this, recycle, _host.RefreshVolumeFor(root), permanentDelete, folder => StartExport(ExportKind.Tree, folder));
         UseLargestFiles(view, recycle, permanentDelete, root);
         UseFileTypes(view);
         UseTreemap(view, recycle, permanentDelete, root);
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
-        DataContext = view;
     }
 
     /// <summary>Show in tree: <see cref="TreeViewModel.ScrollToPath"/> was set, so the row with that path is brought into view.</summary>
@@ -223,7 +224,7 @@ public partial class MainWindow : IClipboard
 
         // The real Windows menu when the selection shares a parent folder; the WPF menu otherwise, or if it can't be built.
         var paths = menuViewModel.TargetItems().Select(i => i.FullPath).ToList();
-        if (ShellMenuPolicy.SharedParent(paths) is not null && PresentationSource.FromVisual(this) is HwndSource)
+        if (ShellMenuPolicy.SharedParent(paths) is not null && _host.HwndSource is not null)
         {
             var (x, y) = fromKeyboard
                 ? ScreenPointBelow(placementTarget)
@@ -262,7 +263,7 @@ public partial class MainWindow : IClipboard
         menuViewModel.Target ??= ViewModel?.SelectedRow;
 
         // The Windows menu runs its own message loop and has no Opened/Closed events: suspend Live Updates around it.
-        using (SuspendLiveUpdatesScope())
+        using (_host.SuspendLiveUpdates())
         {
             new ItemContextMenu(RefreshAfterShellCommand, TreeGrid.ContextMenu).Show(TreeGrid, menuViewModel, new Point(x, y), extended);
         }
@@ -277,7 +278,7 @@ public partial class MainWindow : IClipboard
         }
 
         // Where a Catch-up keeps the Volume current, it also finds what the command changed: no Walk Scans needed.
-        if (_shownRoot is { } root && RefreshVolumeFor(root) is { } refreshVolume)
+        if (_shownRoot is { } root && _host.RefreshVolumeFor(root) is { } refreshVolume)
         {
             await refreshVolume();
             return;
@@ -344,7 +345,8 @@ public partial class MainWindow : IClipboard
         }
     }
 
-    private void FocusFilter_Executed(object sender, ExecutedRoutedEventArgs e)
+    /// <summary>Ctrl+F: moves the focus to the Filter box.</summary>
+    public void FocusFilter()
     {
         FilterBox.Focus();
         FilterBox.SelectAll();
@@ -353,6 +355,7 @@ public partial class MainWindow : IClipboard
     /// <summary>The user typed in the Filter box: apply it once typing pauses.</summary>
     private void FilterBox_TextChanged(object sender, TextChangedEventArgs e)
     {
+        _vm.FilterText = FilterBox.Text;
         if (_settingFilterFromTab)
         {
             return;
