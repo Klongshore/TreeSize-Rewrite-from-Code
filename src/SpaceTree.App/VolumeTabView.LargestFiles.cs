@@ -5,10 +5,9 @@ using SpaceTree.Core.ViewModels;
 namespace SpaceTree.App;
 
 /// <summary>The Largest Files tab in the right-hand pane.</summary>
-public partial class MainWindow
+internal sealed partial class VolumeTabView
 {
     private readonly LargestFilesView _largestFilesView = new();
-    private LargestFilesViewModel? _largestFiles;
     private ItemMenuViewModel? _largestFilesMenu;
 
     /// <summary>Registers the tab and keeps the pane's selected tab, the TabControl and <see cref="LargestFilesViewModel.IsActive"/> in step.</summary>
@@ -18,16 +17,23 @@ public partial class MainWindow
         _largestFilesView.ItemMenuRequested += LargestFilesView_ItemMenuRequested;
         _largestFilesView.ExportRequested += (_, _) => StartExport(ExportKind.LargestFiles);
         ViewPane.Items.Add(new TabItem { Header = "Largest Files", Tag = PaneTab.LargestFiles, Content = _largestFilesView });
-        _pane.AddTab(PaneTab.LargestFiles);
+        _host.Pane.AddTab(PaneTab.LargestFiles);
 
         ViewPane.SelectionChanged += (_, e) =>
         {
             if (ReferenceEquals(e.OriginalSource, ViewPane) && ViewPane.SelectedItem is TabItem { Tag: PaneTab tab })
             {
-                _pane.SelectedTab = tab;
+                _vm.PaneTab = tab;
             }
         };
-        _pane.PropertyChanged += (_, e) =>
+        _vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(VolumeTabViewModel.PaneTab))
+            {
+                SyncLargestFilesTab();
+            }
+        };
+        _host.Pane.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(ViewPaneViewModel.SelectedTab) or nameof(ViewPaneViewModel.IsVisible))
             {
@@ -39,16 +45,13 @@ public partial class MainWindow
 
     private void SyncLargestFilesTab()
     {
-        var item = ViewPane.Items.OfType<TabItem>().FirstOrDefault(t => t.Tag is PaneTab tab && tab == _pane.SelectedTab);
+        var item = ViewPane.Items.OfType<TabItem>().FirstOrDefault(t => t.Tag is PaneTab tab && tab == _vm.PaneTab);
         if (item is not null && !ReferenceEquals(ViewPane.SelectedItem, item))
         {
             ViewPane.SelectedItem = item;
         }
 
-        if (_largestFiles is { } largest)
-        {
-            largest.IsActive = _pane.IsVisible && _pane.SelectedTab == PaneTab.LargestFiles;
-        }
+        _vm.LargestFiles.IsActive = _host.Pane.IsVisible && _vm.PaneTab == PaneTab.LargestFiles;
 
         SyncFileTypesActive();
     }
@@ -56,10 +59,8 @@ public partial class MainWindow
     /// <summary>A new tree is shown: the tab lists its files, with the menu acting on its own selection.</summary>
     private void UseLargestFiles(TreeViewModel view, RecycleWorkflow recycle, PermanentDeleteWorkflow permanentDelete, ScanRoot root)
     {
-        _largestFiles?.Dispose();
-        var largest = new LargestFilesViewModel(view, TimeProvider.System, _pane.LargestFilesCount, count => _pane.LargestFilesCount = count);
-        _largestFiles = largest;
-        _largestFilesMenu = new ItemMenuViewModel(largest, view, this, recycle, RefreshVolumeFor(root), isTree: false, permanentDelete);
+        var largest = _vm.LargestFiles;
+        _largestFilesMenu = new ItemMenuViewModel(largest, view, this, recycle, _host.RefreshVolumeFor(root), isTree: false, permanentDelete);
         _largestFilesView.DataContext = largest;
         SyncLargestFilesTab();
     }
@@ -86,7 +87,7 @@ public partial class MainWindow
         // After this event: the Windows menu runs its own message loop, and its commands may open dialogs.
         Dispatcher.BeginInvoke(() =>
         {
-            using (SuspendLiveUpdatesScope())
+            using (_host.SuspendLiveUpdates())
             {
                 new ItemContextMenu(RefreshAfterShellCommand).Show(_largestFilesView, menu, e.ScreenPoint, e.Extended);
             }

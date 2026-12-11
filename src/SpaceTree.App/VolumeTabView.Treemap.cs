@@ -5,32 +5,31 @@ using SpaceTree.Core.ViewModels;
 namespace SpaceTree.App;
 
 /// <summary>The Treemap tab in the right-hand pane.</summary>
-public partial class MainWindow
+internal sealed partial class VolumeTabView
 {
     private readonly TreemapView _treemapView = new();
-    private TreemapViewModel? _treemap;
+    private TreemapViewModel? _wiredTreemap;
     private ItemMenuViewModel? _treemapMenu;
 
     private void InitializeTreemapTab()
     {
         ViewPane.Items.Add(new TabItem { Header = "Treemap", Tag = PaneTab.Treemap, Content = _treemapView });
-        _pane.AddTab(PaneTab.Treemap);
+        _host.Pane.AddTab(PaneTab.Treemap);
         _treemapView.ItemMenuRequested += TreemapView_ItemMenuRequested;
     }
 
     /// <summary>A new tree is shown: the tab lays it out.</summary>
     private void UseTreemap(TreeViewModel view, RecycleWorkflow recycle, PermanentDeleteWorkflow permanentDelete, ScanRoot root)
     {
-        if (_treemap is { } old)
+        if (_wiredTreemap is { } old)
         {
             old.FilterApplied -= FileTypes_FilterApplied;
-            old.Dispose();
         }
 
-        var treemap = new TreemapViewModel(view, TimeProvider.System);
+        var treemap = _vm.Treemap;
         treemap.FilterApplied += FileTypes_FilterApplied;
-        _treemap = treemap;
-        _treemapMenu = new ItemMenuViewModel(treemap, view, this, recycle, RefreshVolumeFor(root), isTree: false, permanentDelete);
+        _wiredTreemap = treemap;
+        _treemapMenu = new ItemMenuViewModel(treemap, view, this, recycle, _host.RefreshVolumeFor(root), isTree: false, permanentDelete);
         _treemapView.DataContext = treemap;
         SyncTreemapActive();
     }
@@ -45,7 +44,7 @@ public partial class MainWindow
         // After this event: the Windows menu runs its own message loop, and its commands may open dialogs.
         Dispatcher.BeginInvoke(() =>
         {
-            using (SuspendLiveUpdatesScope())
+            using (_host.SuspendLiveUpdates())
             {
                 new ItemContextMenu(RefreshAfterShellCommand).Show(_treemapView, menu, e.ScreenPoint, e.Extended);
             }
@@ -60,9 +59,6 @@ public partial class MainWindow
 
     private void SyncTreemapActive()
     {
-        if (_treemap is { } treemap)
-        {
-            treemap.IsActive = _pane.IsVisible && _pane.SelectedTab == PaneTab.Treemap;
-        }
+        _vm.Treemap.IsActive = _host.Pane.IsVisible && _vm.PaneTab == PaneTab.Treemap;
     }
 }

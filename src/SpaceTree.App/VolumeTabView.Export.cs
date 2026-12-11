@@ -16,18 +16,13 @@ internal enum ExportKind
 }
 
 /// <summary>Export to CSV: File > Export… (Ctrl+E), "Export this folder…", and the Export… buttons on the two tabs.</summary>
-public partial class MainWindow
+internal sealed partial class VolumeTabView
 {
-    /// <summary>Exports the whole Scan Root (Ctrl+E).</summary>
-    public static readonly RoutedUICommand ExportCommand = new("Export…", nameof(ExportCommand), typeof(MainWindow));
-
     /// <summary>Cancels the export in progress; null when none runs. Only the UI thread touches it.</summary>
     private CancellationTokenSource? _exportCancel;
 
-    private void Export_CanExecute(object sender, CanExecuteRoutedEventArgs e) =>
-        e.CanExecute = _exportCancel is null && ViewModel is { Tree: not null, IsScanning: false };
-
-    private void Export_Executed(object sender, ExecutedRoutedEventArgs e) => StartExport(ExportKind.Tree);
+    /// <summary>True when the whole Scan Root can be exported now (File > Export…, Ctrl+E).</summary>
+    public bool CanExport => _exportCancel is null && ViewModel is { Tree: not null, IsScanning: false };
 
     private void CancelExport_Click(object sender, RoutedEventArgs e) => _exportCancel?.Cancel();
 
@@ -36,7 +31,7 @@ public partial class MainWindow
     /// with progress and Cancel in the status bar. A cancelled or failed export leaves no file behind.
     /// </summary>
     /// <param name="folder">The folder to export for <see cref="ExportKind.Tree"/>; null for the whole Scan Root.</param>
-    private async void StartExport(ExportKind kind, Item? folder = null)
+    public async void StartExport(ExportKind kind, Item? folder = null)
     {
         if (_exportCancel is not null || _shownRoot is not { } root)
         {
@@ -49,14 +44,14 @@ public partial class MainWindow
             return;
         }
 
-        var prompts = new UserPrompts(this, SuspendLiveUpdatesScope);
+        var prompts = _host.Prompts;
         string path;
         bool foldersOnly = false;
-        using (SuspendLiveUpdatesScope())
+        using (_host.SuspendLiveUpdates())
         {
             if (kind == ExportKind.Tree)
             {
-                if (ExportOptionsWindow.Ask(this) is not { } chosen)
+                if (ExportOptionsWindow.Ask(_host.Window) is not { } chosen)
                 {
                     return;
                 }
@@ -71,7 +66,7 @@ public partial class MainWindow
                 AddExtension = true,
                 FileName = ExportFileName.For(root.Volume, DateTime.Now),
             };
-            if (dialog.ShowDialog(this) != true)
+            if (dialog.ShowDialog(_host.Window) != true)
             {
                 return;
             }
@@ -91,13 +86,13 @@ public partial class MainWindow
         int rowCount;
         switch (kind)
         {
-            case ExportKind.LargestFiles when _largestFiles is { } largest:
-                var largestRows = TableExports.Snapshot(largest.Rows);
+            case ExportKind.LargestFiles:
+                var largestRows = TableExports.Snapshot(_vm.LargestFiles.Rows);
                 rowCount = largestRows.Count;
                 write = (w, p, ct) => CsvExport.WriteLargestFilesAsync(largestRows, w, p, ct);
                 break;
-            case ExportKind.FileTypes when _fileTypes is { } types:
-                var typeRows = TableExports.Snapshot(types.Rows);
+            case ExportKind.FileTypes:
+                var typeRows = TableExports.Snapshot(_vm.FileTypes.Rows);
                 rowCount = typeRows.Count;
                 write = (w, p, ct) => CsvExport.WriteFileTypesAsync(typeRows, w, p, ct);
                 break;
