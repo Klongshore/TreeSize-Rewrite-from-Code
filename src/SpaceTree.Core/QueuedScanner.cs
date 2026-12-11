@@ -20,6 +20,6 @@ public sealed class QueuedScanner(ScanQueue queue, object owner, IScanner inner)
             return new ScanOutcome(ScanKind.Walk, Completed: false, Journal: null);
         }
 
-        return outcome!;
+        return outcome ?? throw new InvalidOperationException("The queued Scan ended without running.");
     }
 }

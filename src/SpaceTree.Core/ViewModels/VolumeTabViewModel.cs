@@ -97,13 +97,19 @@ public sealed class VolumeTabViewModel : ObservableObject, IDisposable
 
     private void Queue_Changed(object? sender, EventArgs e)
     {
-        var text = QueueText;
-        if (text != _shownQueueText)
+        // Raised on any thread, possibly twice at once: compute and publish under one lock so the last word is the newest.
+        lock (_queueTextLock)
         {
-            _shownQueueText = text;
-            OnPropertyChanged(nameof(QueueText));
+            var text = QueueText;
+            if (text != _shownQueueText)
+            {
+                _shownQueueText = text;
+                OnPropertyChanged(nameof(QueueText));
+            }
         }
     }
+
+    private readonly Lock _queueTextLock = new();
 
     public bool IsScanning => _view.IsScanning;
 
