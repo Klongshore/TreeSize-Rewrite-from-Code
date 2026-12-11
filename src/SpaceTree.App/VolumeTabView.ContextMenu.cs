@@ -1,4 +1,4 @@
-using System.Collections.Specialized;
+﻿using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -35,8 +35,6 @@ internal sealed partial class VolumeTabView : IClipboard
     /// </summary>
     private void UseView(TreeViewModel view, ScanRoot root)
     {
-        // The tab takes the new Scan Root and tree before the grid is wired to them.
-        _vm.SwitchTo(root, view);
         if (_selectionView is not null)
         {
             _selectionView.SelectedRows.CollectionChanged -= SelectedRows_CollectionChanged;
@@ -49,6 +47,8 @@ internal sealed partial class VolumeTabView : IClipboard
             oldMenu.RefreshCommand.PropertyChanged -= RefreshCommand_PropertyChanged;
         }
 
+        // The old view is detached above: now the tab takes the new Scan Root and tree, and the grid's bindings follow.
+        _vm.SwitchTo(root, view);
         view.RefreshScanFor = path => (new WalkScanner(), new ScanRoot(path, root.Volume));
         view.RefreshFailed += (_, message) =>
         {
@@ -84,6 +84,9 @@ internal sealed partial class VolumeTabView : IClipboard
         UseTreemap(view, recycle, permanentDelete, root);
         menu.RefreshCommand.PropertyChanged += RefreshCommand_PropertyChanged;
         TreeGrid.ContextMenu.DataContext = menu;
+
+        // The first view doesn't change the tab's View, so the grid's arrow is shown here, after the Rows reach the grid.
+        Dispatcher.BeginInvoke(ShowSortArrow, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>Show in tree: <see cref="TreeViewModel.ScrollToPath"/> was set, so the row with that path is brought into view.</summary>
