@@ -8,8 +8,9 @@ namespace SpaceTree.Core.ViewModels;
 /// the pane view models computed from the tree. The pane's width and open state are app-wide settings and stay in
 /// <see cref="ViewPaneViewModel"/>.
 /// </summary>
-public sealed class VolumeTabViewModel : ObservableObject
+public sealed class VolumeTabViewModel : ObservableObject, IDisposable
 {
+    private readonly ScanQueue? _queue;
     private readonly ViewPaneViewModel? _pane;
     private readonly TimeProvider _time;
     private ScanRoot _scanRoot;
@@ -21,7 +22,8 @@ public sealed class VolumeTabViewModel : ObservableObject
     private string _filterText = "";
 
     /// <param name="pane">The app-wide pane: supplies the remembered selected tab and Largest Files count. Null in tests.</param>
-    public VolumeTabViewModel(ScanRoot root, TreeViewModel view, ViewPaneViewModel? pane = null, TimeProvider? time = null)
+    /// <param name="queue">The Scan queue shared by all tabs; <see cref="QueueText"/> follows it. Null in tests.</param>
+    public VolumeTabViewModel(ScanRoot root, TreeViewModel view, ViewPaneViewModel? pane = null, TimeProvider? time = null, ScanQueue? queue = null)
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(view);
@@ -32,6 +34,11 @@ public sealed class VolumeTabViewModel : ObservableObject
         _paneTab = pane?.SelectedTab ?? PaneTab.LargestFiles;
         (_largestFiles, _fileTypes, _treemap) = CreatePaneViewModels(view);
         view.PropertyChanged += View_PropertyChanged;
+        _queue = queue;
+        if (queue is not null)
+        {
+            queue.Changed += Queue_Changed;
+        }
     }
 
     public ScanRoot ScanRoot => _scanRoot;
@@ -53,8 +60,48 @@ public sealed class VolumeTabViewModel : ObservableObject
         get
         {
             var volume = _scanRoot.Volume;
-            var letter = "(" + volume.RootPath.TrimEnd('\\', '/') + ")";
+            var letter = "(" + Letter + ")";
             return volume.Label.Length == 0 ? letter : volume.Label + " " + letter;
+        }
+    }
+
+    /// <summary>"C:": the Volume's drive letter, as the status text names it.</summary>
+    public string Letter => _scanRoot.Volume.RootPath.TrimEnd('\\', '/');
+
+    /// <summary>"Waiting for C: to finish…" while this tab's Scan is queued behind another; null otherwise.</summary>
+    public string? QueueText
+    {
+        get
+        {
+            if (_queue is not { } queue || queue.PositionOf(this) < 1)
+            {
+                return null;
+            }
+
+            return queue.RunningOwner is VolumeTabViewModel running
+                ? "Waiting for " + running.Letter + " to finish…"
+                : "Waiting for another Scan to finish…";
+        }
+    }
+
+    /// <summary>Stops following the Scan queue; call when the tab is closed.</summary>
+    public void Dispose()
+    {
+        if (_queue is not null)
+        {
+            _queue.Changed -= Queue_Changed;
+        }
+    }
+
+    private string? _shownQueueText;
+
+    private void Queue_Changed(object? sender, EventArgs e)
+    {
+        var text = QueueText;
+        if (text != _shownQueueText)
+        {
+            _shownQueueText = text;
+            OnPropertyChanged(nameof(QueueText));
         }
     }
 

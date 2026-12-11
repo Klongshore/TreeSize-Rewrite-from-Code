@@ -38,11 +38,12 @@ public partial class MainWindow : Window, ITabHost
 
     private readonly SettingsStore _settingsStore = new(SettingsFolder);
     private readonly ViewPaneViewModel _pane;
+    private readonly ScanQueue _scanQueue = new();
 
     public MainWindow()
     {
         _pane = new ViewPaneViewModel(_settingsStore.Load(), SavePaneSettings);
-        _tabs = new VolumeTabsViewModel(_pane);
+        _tabs = new VolumeTabsViewModel(_pane, _scanQueue);
         _tabs.TabClosing += (_, tab) => _open[tab].View.Shutdown();
         _tabs.TabsChanged += (_, _) => SyncTabStrip();
         InitializeComponent();
@@ -66,6 +67,8 @@ public partial class MainWindow : Window, ITabHost
     private UserPrompts? _prompts;
 
     ScanCoordinator ITabHost.Coordinator => _coordinator;
+
+    ScanQueue ITabHost.ScanQueue => _scanQueue;
 
     LaunchCoordinator? ITabHost.Launch => _launch;
 
@@ -141,7 +144,7 @@ public partial class MainWindow : Window, ITabHost
             plan = await Task.Run(() =>
             {
                 var indexes = new IndexStore(IndexFolder, TimeProvider.System);
-                _launch = new LaunchCoordinator(indexes, _volumes, root => _coordinator.ChooseScanner(root.Volume), TimeProvider.System);
+                _launch = new LaunchCoordinator(indexes, _volumes, root => _coordinator.ChooseScanner(root.Volume), TimeProvider.System, _scanQueue);
                 _catchUp = new CatchUpCoordinator(indexes, NtfsChangeJournal.TryOpen, _launch, _coordinator.IsAdministrator);
                 return _launch.Plan(scanRootPath);
             });
@@ -286,6 +289,19 @@ public partial class MainWindow : Window, ITabHost
         {
             ShowPicker();
             MessageBox.Show(this, $"Can't scan {path}: {ex.Message}", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>File > Scan all local Volumes: a tab per fixed Volume, each with a queued Scan.</summary>
+    private void ScanAllLocal_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _tabs.ScanAllLocal(_volumes.GetVolumes(), _ => new TreeViewModel(), (tab, root) => _open[tab].View.StartScan(root, tab.View));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, $"Can't list the Volumes: {ex.Message}", AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

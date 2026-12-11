@@ -23,6 +23,7 @@
             <TextBlock x:Name="ScanRootText" FontWeight="SemiBold" VerticalAlignment="Center" />
             <Button Content="Change…" Padding="12,4" Margin="12,0,0,0" Click="Change_Click" />
             <TextBlock x:Name="StatusText" Margin="12,0,0,0" VerticalAlignment="Center" />
+            <TextBlock Text="{Binding QueueText}" Margin="12,0,0,0" VerticalAlignment="Center" />
         </StackPanel>
         <StatusBar DockPanel.Dock="Bottom">
             <StatusBarItem>

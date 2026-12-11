@@ -212,6 +212,55 @@ public sealed class CatchUpCoordinatorTests
     }
 
     [TestMethod]
+    public async Task given_a_busy_queue_when_catch_up_falls_back_then_the_full_scan_waits_its_turn_as_the_owner()
+    {
+        var view = StaleView();
+        _journal.Setup(j => j.Query()).Returns((JournalInfo?)null);
+        ScannerFindsTheNewTree();
+        var queue = new ScanQueue();
+        var busy = new TaskCompletionSource();
+        var other = queue.EnqueueAsync("other", _ => busy.Task, CancellationToken.None);
+        var coordinator = new CatchUpCoordinator(_store, _ => _journal.Object, new LaunchCoordinator(_store, _volumes.Object, _ => _scanner.Object, _clock.Object, queue), isAdministrator: true);
+        var owner = new object();
+
+        var run = coordinator.RunAsync(view, ScanRoot, CancellationToken.None, owner);
+        await WaitUntilAsync(() => queue.PositionOf(owner) == 1);
+
+        _scanner.Verify(s => s.ScanAsync(It.IsAny<ScanRoot>(), It.IsAny<IItemSink>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()), Times.Never);
+        busy.SetResult();
+        await other;
+        AssertFellBackToAFastScan(view, await run);
+        Assert.AreEqual(-1, queue.PositionOf(owner));
+    }
+
+    [TestMethod]
+    public async Task given_a_busy_queue_when_a_catch_up_does_not_fall_back_then_it_does_not_queue()
+    {
+        var view = StaleView();
+        var queue = new ScanQueue();
+        var busy = new TaskCompletionSource();
+        var other = queue.EnqueueAsync("other", _ => busy.Task, CancellationToken.None);
+        var coordinator = new CatchUpCoordinator(_store, _ => _journal.Object, new LaunchCoordinator(_store, _volumes.Object, _ => _scanner.Object, _clock.Object, queue), isAdministrator: true);
+
+        var outcome = await coordinator.RunAsync(view, ScanRoot, CancellationToken.None, new object());
+
+        Assert.AreEqual(CatchUpOutcome.CaughtUp, outcome);
+        Assert.AreEqual(1, queue.PositionOf("other") + 1);
+        busy.SetResult();
+        await other;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        for (var i = 0; i < 200 && !condition(); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Assert.IsTrue(condition());
+    }
+
+    [TestMethod]
     public async Task given_a_journal_that_cannot_be_opened_when_caught_up_then_a_full_fast_scan_runs_instead()
     {
         var view = StaleView();

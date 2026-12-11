@@ -10,10 +10,16 @@ namespace SpaceTree.Core.ViewModels;
 public sealed class VolumeTabsViewModel : ObservableObject
 {
     private readonly ViewPaneViewModel? _pane;
+    private readonly ScanQueue? _queue;
     private VolumeTabViewModel? _selectedTab;
 
     /// <param name="pane">The app-wide pane each new tab takes its remembered pane tab from. Null in tests.</param>
-    public VolumeTabsViewModel(ViewPaneViewModel? pane = null) => _pane = pane;
+    /// <param name="queue">The Scan queue shared by all tabs. Null in tests.</param>
+    public VolumeTabsViewModel(ViewPaneViewModel? pane = null, ScanQueue? queue = null)
+    {
+        _pane = pane;
+        _queue = queue;
+    }
 
     public ObservableCollection<VolumeTabViewModel> Tabs { get; } = [];
 
@@ -49,7 +55,7 @@ public sealed class VolumeTabsViewModel : ObservableObject
         var tab = Tabs.FirstOrDefault(t => string.Equals(t.IndexKey, root.Volume.IndexKey, StringComparison.Ordinal));
         if (tab is null)
         {
-            tab = new VolumeTabViewModel(root, view, _pane);
+            tab = new VolumeTabViewModel(root, view, _pane, queue: _queue);
             Tabs.Add(tab);
         }
         else
@@ -81,6 +87,7 @@ public sealed class VolumeTabsViewModel : ObservableObject
 
         TabClosing?.Invoke(this, tab);
         Tabs.RemoveAt(index);
+        tab.Dispose();
         if (ReferenceEquals(_selectedTab, tab))
         {
             SelectedTab = index < Tabs.Count ? Tabs[index] : index > 0 ? Tabs[index - 1] : null;
@@ -88,6 +95,31 @@ public sealed class VolumeTabsViewModel : ObservableObject
         else
         {
             TabsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>
+    /// "Scan all local Volumes": opens or switches a tab for every fixed Volume, in drive-letter order, and starts a Scan in it.
+    /// A tab that is already scanning or queued is left alone.
+    /// </summary>
+    /// <param name="volumes">The ready Volumes; only <see cref="VolumeKind.Fixed"/> ones are used.</param>
+    /// <param name="createView">Makes the tree a tab shows for a Scan Root.</param>
+    /// <param name="startScan">Starts the Scan of a Scan Root in its tab (which queues it).</param>
+    public void ScanAllLocal(IReadOnlyList<VolumeInfo> volumes, Func<ScanRoot, TreeViewModel> createView, Action<VolumeTabViewModel, ScanRoot> startScan)
+    {
+        ArgumentNullException.ThrowIfNull(volumes);
+        ArgumentNullException.ThrowIfNull(createView);
+        ArgumentNullException.ThrowIfNull(startScan);
+        foreach (var volume in volumes.Where(v => v.Kind == VolumeKind.Fixed).OrderBy(v => v.RootPath, StringComparer.OrdinalIgnoreCase))
+        {
+            var existing = Tabs.FirstOrDefault(t => string.Equals(t.IndexKey, volume.IndexKey, StringComparison.Ordinal));
+            if (existing is not null && (existing.IsScanning || _queue?.PositionOf(existing) >= 0))
+            {
+                continue;
+            }
+
+            var root = new ScanRoot(volume.RootPath, volume);
+            startScan(Open(root, createView), root);
         }
     }
 }

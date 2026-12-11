@@ -16,6 +16,9 @@ internal interface ITabHost
 
     UserPrompts Prompts { get; }
 
+    /// <summary>Runs Scans one at a time across all tabs.</summary>
+    ScanQueue ScanQueue { get; }
+
     ScanCoordinator Coordinator { get; }
 
     /// <summary>Null until launch has opened the Index folder, and for good if it couldn't: Scans then aren't saved.</summary>

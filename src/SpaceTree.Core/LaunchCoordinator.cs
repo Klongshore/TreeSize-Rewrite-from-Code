@@ -15,6 +15,7 @@ public sealed class LaunchCoordinator
     private readonly IVolumeProvider _volumes;
     private readonly Func<ScanRoot, IScanner> _scannerFor;
     private readonly TimeProvider _time;
+    private readonly ScanQueue? _queue;
 
     /// <summary>Background and live Scans can finish together: one Index file is written at a time.</summary>
     private readonly Lock _saveLock = new();
@@ -25,7 +26,8 @@ public sealed class LaunchCoordinator
     private long _sequence;
 
     /// <param name="scannerFor">The scanner to update a Stale view of a Scan Root with.</param>
-    public LaunchCoordinator(IndexStore indexes, IVolumeProvider volumes, Func<ScanRoot, IScanner> scannerFor, TimeProvider time)
+    /// <param name="queue">Background Scans wait their turn in it; null runs them at once.</param>
+    public LaunchCoordinator(IndexStore indexes, IVolumeProvider volumes, Func<ScanRoot, IScanner> scannerFor, TimeProvider time, ScanQueue? queue = null)
     {
         ArgumentNullException.ThrowIfNull(indexes);
         ArgumentNullException.ThrowIfNull(volumes);
@@ -35,6 +37,7 @@ public sealed class LaunchCoordinator
         _volumes = volumes;
         _scannerFor = scannerFor;
         _time = time;
+        _queue = queue;
     }
 
     /// <summary>
@@ -73,14 +76,15 @@ public sealed class LaunchCoordinator
     /// as it is. When the Scan completes, the new tree is saved as the Index and replaces the Stale one; otherwise the
     /// view says the update failed. Await it on the UI thread: the view is changed where the call was made.
     /// </summary>
-    public async Task UpdateAsync(TreeViewModel staleView, ScanRoot root, CancellationToken ct)
+    /// <param name="owner">What the Scan waits in the <see cref="ScanQueue"/> as (the tab); the view when null.</param>
+    public async Task UpdateAsync(TreeViewModel staleView, ScanRoot root, CancellationToken ct, object? owner = null)
     {
         ArgumentNullException.ThrowIfNull(staleView);
         ArgumentNullException.ThrowIfNull(root);
         ItemTree? newTree;
         try
         {
-            newTree = await Task.Run(() => ScanAndSaveAsync(root, ct), CancellationToken.None).ConfigureAwait(true);
+            newTree = await Task.Run(() => ScanAndSaveAsync(root, owner ?? staleView, ct), CancellationToken.None).ConfigureAwait(true);
         }
         catch (Exception)
         {
@@ -147,10 +151,11 @@ public sealed class LaunchCoordinator
     }
 
     /// <returns>The completed Scan's tree, already saved; null when the Scan didn't complete.</returns>
-    private async Task<ItemTree?> ScanAndSaveAsync(ScanRoot root, CancellationToken ct)
+    private async Task<ItemTree?> ScanAndSaveAsync(ScanRoot root, object owner, CancellationToken ct)
     {
         var sink = new BuilderSink();
-        var outcome = await _scannerFor(root).ScanAsync(root, sink, progress: null, ct).ConfigureAwait(false);
+        var scanner = _scannerFor(root);
+        var outcome = await (_queue is null ? scanner : new QueuedScanner(_queue, owner, scanner)).ScanAsync(root, sink, progress: null, ct).ConfigureAwait(false);
         if (!outcome.Completed || ct.IsCancellationRequested)
         {
             return null;

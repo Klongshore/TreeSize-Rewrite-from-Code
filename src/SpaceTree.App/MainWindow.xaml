@@ -18,6 +18,7 @@
     <DockPanel>
     <Menu DockPanel.Dock="Top">
         <MenuItem Header="_File">
+            <MenuItem Header="Scan _all local Volumes" Click="ScanAllLocal_Click" />
             <MenuItem Header="_Export…" Command="{x:Static local:MainWindow.ExportCommand}" InputGestureText="Ctrl+E" />
         </MenuItem>
         <MenuItem Header="_View">

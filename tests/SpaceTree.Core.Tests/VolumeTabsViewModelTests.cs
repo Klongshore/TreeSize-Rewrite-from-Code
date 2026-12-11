@@ -221,4 +221,54 @@ public sealed class VolumeTabsViewModelTests
         Assert.AreEqual("photos", e.FilterText);
         Assert.AreEqual(PaneTab.FileTypes, e.PaneTab);
     }
+
+    private static VolumeInfo Vol(string rootPath, VolumeKind kind = VolumeKind.Fixed) => new(rootPath, "", "NTFS", kind, 0, 0, rootPath[..1]);
+
+    [TestMethod]
+    public void given_volumes_when_scan_all_local_then_a_tab_is_opened_and_a_scan_started_per_fixed_volume_in_letter_order()
+    {
+        var tabs = new VolumeTabsViewModel();
+        var started = new List<string>();
+
+        tabs.ScanAllLocal([Vol(@"E:\"), Vol(@"F:\", VolumeKind.Removable), Vol(@"C:\"), Vol(@"D:\", VolumeKind.Network)],
+            _ => new TreeViewModel(), (_, root) => started.Add(root.Path));
+
+        CollectionAssert.AreEqual(new[] { @"C:\", @"E:\" }, started);
+        CollectionAssert.AreEqual(new[] { "(C:)", "(E:)" }, tabs.Tabs.Select(t => t.Header).ToArray());
+        Assert.AreSame(tabs.Tabs[1], tabs.SelectedTab);
+    }
+
+    [TestMethod]
+    public void given_a_tab_that_is_scanning_or_queued_when_scan_all_local_then_it_is_skipped()
+    {
+        var queue = new ScanQueue();
+        var tabs = new VolumeTabsViewModel(queue: queue);
+        var scanning = new TreeViewModel();
+        var c = tabs.Open(RootOn(@"C:\", "C"), _ => scanning);
+        _ = scanning.ScanAsync(new Moq.Mock<IScanner>().Object, c.ScanRoot);
+        var d = tabs.Open(RootOn(@"D:\", "D"), _ => new TreeViewModel());
+        _ = queue.EnqueueAsync(new object(), _ => new TaskCompletionSource().Task, CancellationToken.None);
+        _ = queue.EnqueueAsync(d, _ => Task.CompletedTask, CancellationToken.None);
+        var started = new List<string>();
+
+        tabs.ScanAllLocal([Vol(@"C:\"), Vol(@"D:\"), Vol(@"E:\")], _ => new TreeViewModel(), (_, root) => started.Add(root.Path));
+
+        CollectionAssert.AreEqual(new[] { @"E:\" }, started);
+        Assert.HasCount(3, tabs.Tabs);
+    }
+
+    [TestMethod]
+    public void given_an_idle_tab_when_scan_all_local_then_the_tab_is_switched_to_a_new_view_and_scanned()
+    {
+        var tabs = new VolumeTabsViewModel();
+        var c = Open(tabs, RootOn(@"C:\", "C"));
+        var oldView = c.View;
+        var started = new List<string>();
+
+        tabs.ScanAllLocal([Vol(@"C:\")], _ => new TreeViewModel(), (tab, root) => started.Add(root.Path));
+
+        CollectionAssert.AreEqual(new[] { @"C:\" }, started);
+        Assert.HasCount(1, tabs.Tabs);
+        Assert.AreNotSame(oldView, c.View);
+    }
 }

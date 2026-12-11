@@ -63,17 +63,17 @@ public sealed class CatchUpCoordinator
     /// What to do after the Stale view of an Index is shown: a Catch-up where one is possible (see <see cref="IsAvailableFor"/>),
     /// otherwise the background Scan of <see cref="LaunchCoordinator.UpdateAsync"/>. Await it on the UI thread.
     /// </summary>
-    public async Task UpdateStaleAsync(TreeViewModel staleView, ScanRoot root, CancellationToken ct)
+    public async Task UpdateStaleAsync(TreeViewModel staleView, ScanRoot root, CancellationToken ct, object? owner = null)
     {
         ArgumentNullException.ThrowIfNull(staleView);
         ArgumentNullException.ThrowIfNull(root);
         if (!IsAvailableFor(root.Volume))
         {
-            await _launch.UpdateAsync(staleView, root, ct).ConfigureAwait(true);
+            await _launch.UpdateAsync(staleView, root, ct, owner).ConfigureAwait(true);
             return;
         }
 
-        if (await RunAsync(staleView, root, ct).ConfigureAwait(true) == CatchUpOutcome.Skipped)
+        if (await RunAsync(staleView, root, ct, owner).ConfigureAwait(true) == CatchUpOutcome.Skipped)
         {
             staleView.MarkUpdateFailed();
         }
@@ -81,10 +81,11 @@ public sealed class CatchUpCoordinator
 
     /// <summary>
     /// Brings <paramref name="view"/>'s tree up to date: reads the changes off the UI thread, applies them to the tree and
-    /// saves the Index (with the new journal position) when the tree changed. Await it on the UI thread: the view is changed
+    /// saves the Index (with the new journal position) when the tree changed. Only the full Fast Scan of the fallback waits in the
+    /// <see cref="ScanQueue"/> (the one of <see cref="LaunchCoordinator"/>), as <paramref name="owner"/> (the tab; the view when null). Await it on the UI thread: the view is changed
     /// where the call was made, and the tree is copied there for the Index, which is written on another thread.
     /// </summary>
-    public async Task<CatchUpOutcome> RunAsync(TreeViewModel view, ScanRoot root, CancellationToken ct)
+    public async Task<CatchUpOutcome> RunAsync(TreeViewModel view, ScanRoot root, CancellationToken ct, object? owner = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(root);
@@ -111,13 +112,13 @@ public sealed class CatchUpCoordinator
 
         if (changes is null)
         {
-            return await FullScanAsync(view, root, ct).ConfigureAwait(true);
+            return await FullScanAsync(view, root, ct, owner).ConfigureAwait(true);
         }
 
         var result = view.ApplyCatchUp(changes.States, changes.CreatedFileIds);
         if (result.NeedsFullScan)
         {
-            return await FullScanAsync(view, root, ct).ConfigureAwait(true);
+            return await FullScanAsync(view, root, ct, owner).ConfigureAwait(true);
         }
 
         if (result.TreeChanged)
@@ -128,14 +129,14 @@ public sealed class CatchUpCoordinator
         return CatchUpOutcome.CaughtUp;
     }
 
-    private async Task<CatchUpOutcome> FullScanAsync(TreeViewModel view, ScanRoot root, CancellationToken ct)
+    private async Task<CatchUpOutcome> FullScanAsync(TreeViewModel view, ScanRoot root, CancellationToken ct, object? owner)
     {
         if (!view.CanReplaceTree)
         {
             return CatchUpOutcome.NeedsLiveScan;
         }
 
-        await _launch.UpdateAsync(view, root, ct).ConfigureAwait(true);
+        await _launch.UpdateAsync(view, root, ct, owner).ConfigureAwait(true);
         return CatchUpOutcome.FullScanned;
     }
 
