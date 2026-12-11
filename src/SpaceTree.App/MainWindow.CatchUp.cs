@@ -20,9 +20,6 @@ public partial class MainWindow
     /// <summary>Null until launch has opened the Index folder.</summary>
     private CatchUpCoordinator? _catchUp;
 
-    /// <summary>The Scan Root of the tree the tab shows.</summary>
-    private ScanRoot? _shownRoot;
-
     /// <summary>The window regained focus: catch up, at most once every 5 seconds.</summary>
     private void MainWindow_Activated(object? sender, EventArgs e)
     {
@@ -55,10 +52,10 @@ public partial class MainWindow
         await catchUp;
     }
 
-    /// <summary>Live Updates work wherever a Catch-up does: on the Scan Root's Volume when it is NTFS and the app is administrator.</summary>
+    /// <summary>Live Updates work wherever a Catch-up does: on the selected tab's Volume when it is NTFS and the app is administrator.</summary>
     private void UpdateLiveUpdatesAvailability()
     {
-        _liveUpdates.IsAvailable = _catchUp is { } catchUp && _shownRoot is { } root && catchUp.IsAvailableFor(root.Volume);
+        _liveUpdates.IsAvailable = _catchUp is { } catchUp && _tabs.SelectedTab is { } tab && catchUp.IsAvailableFor(tab.ScanRoot.Volume);
         LiveUpdatesMenuItem.ToolTip = _liveUpdates.IsAvailable ? null : "Needs an NTFS drive and administrator rights";
     }
 
@@ -91,6 +88,6 @@ public partial class MainWindow
     private Func<Task>? RefreshVolumeFor(ScanRoot root) =>
         _catchUp is { } catchUp && catchUp.IsAvailableFor(root.Volume) ? () => RunCatchUpAsync(throttled: false) : null;
 
-    /// <summary>Catches up the tree shown, if the tab is there: the tab owns the Scan it may cancel or start.</summary>
-    private Task RunCatchUpAsync(bool throttled) => _tab?.RunCatchUpAsync(throttled) ?? Task.CompletedTask;
+    /// <summary>Catches up the selected tab's tree, if there is one: the tab owns the Scan it may cancel or start. Background tabs aren't caught up.</summary>
+    private Task RunCatchUpAsync(bool throttled) => SelectedView?.RunCatchUpAsync(throttled) ?? Task.CompletedTask;
 }

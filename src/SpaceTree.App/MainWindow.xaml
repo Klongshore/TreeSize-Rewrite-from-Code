@@ -32,10 +32,38 @@
             <MenuItem Header="_About" Click="About_Click" />
         </MenuItem>
     </Menu>
-    <Grid>
-    <local:VolumePickerView x:Name="Picker" />
-    <!-- The one Volume tab, created in code when the first Scan Root is shown. -->
-    <ContentControl x:Name="TabHost" Visibility="Collapsed" />
-    </Grid>
+    <TabControl x:Name="TabStrip" SelectionChanged="TabStrip_SelectionChanged">
+        <TabControl.Resources>
+            <!-- Header of a Volume tab; DataContext is its VolumeTabViewModel. -->
+            <DataTemplate x:Key="VolumeTabHeader">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
+                    <TextBlock Margin="6,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsStale}" Value="True">
+                                        <Setter Property="Text" Value="•" />
+                                        <Setter Property="ToolTip" Value="Showing the last Scan while it updates" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                        <Setter Property="Text" Value="⟳" />
+                                        <Setter Property="ToolTip" Value="Scanning" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button Content="✕" Margin="8,0,0,0" Padding="4,0" BorderThickness="0" Background="Transparent"
+                            ToolTip="Close tab" Click="CloseTab_Click" />
+                </StackPanel>
+            </DataTemplate>
+        </TabControl.Resources>
+        <!-- Volume tabs are inserted before this one in code; it is always last and shows the Volume picker. -->
+        <TabItem x:Name="AddTabItem" Header="+" ToolTip="Open another Volume">
+            <local:VolumePickerView x:Name="Picker" />
+        </TabItem>
+    </TabControl>
     </DockPanel>
 </Window>

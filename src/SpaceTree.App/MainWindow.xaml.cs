@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using SpaceTree.Core;
@@ -18,8 +19,13 @@ public partial class MainWindow : Window, ITabHost
     /// <summary>Null until launch has opened the Index folder, and for good if it couldn't: Scans then aren't saved.</summary>
     private LaunchCoordinator? _launch;
 
-    /// <summary>The one Volume tab, created when the first Scan Root is shown.</summary>
-    private VolumeTabView? _tab;
+    private readonly VolumeTabsViewModel _tabs;
+
+    /// <summary>The view and the strip's item of each open tab.</summary>
+    private readonly Dictionary<VolumeTabViewModel, (VolumeTabView View, TabItem Item)> _open = [];
+
+    /// <summary>True while the strip is being brought in line with <see cref="_tabs"/>, so its own selection events are ignored.</summary>
+    private bool _syncingTabs;
 
     /// <summary>Shows or hides the right-hand pane (View > Side pane, Ctrl+Shift+P).</summary>
     public static readonly RoutedUICommand ToggleSidePaneCommand = new("Side pane", nameof(ToggleSidePaneCommand), typeof(MainWindow));
@@ -36,6 +42,9 @@ public partial class MainWindow : Window, ITabHost
     public MainWindow()
     {
         _pane = new ViewPaneViewModel(_settingsStore.Load(), SavePaneSettings);
+        _tabs = new VolumeTabsViewModel(_pane);
+        _tabs.TabClosing += (_, tab) => _open[tab].View.Shutdown();
+        _tabs.TabsChanged += (_, _) => SyncTabStrip();
         InitializeComponent();
         InitializeLiveUpdates();
         SidePaneMenuItem.DataContext = _pane;
@@ -72,11 +81,7 @@ public partial class MainWindow : Window, ITabHost
 
     Func<Task>? ITabHost.RefreshVolumeFor(ScanRoot root) => RefreshVolumeFor(root);
 
-    void ITabHost.RootShown(ScanRoot root)
-    {
-        _shownRoot = root;
-        UpdateLiveUpdatesAvailability();
-    }
+    void ITabHost.RootShown() => UpdateLiveUpdatesAvailability();
 
     void ITabHost.ShowPicker() => ShowPicker();
 
@@ -119,11 +124,11 @@ public partial class MainWindow : Window, ITabHost
 
     private void ToggleSidePane_Executed(object sender, ExecutedRoutedEventArgs e) => _pane.IsOpen = !_pane.IsOpen;
 
-    private void FocusFilter_Executed(object sender, ExecutedRoutedEventArgs e) => _tab?.FocusFilter();
+    private void FocusFilter_Executed(object sender, ExecutedRoutedEventArgs e) => SelectedView?.FocusFilter();
 
-    private void Export_CanExecute(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = _tab is { CanExport: true };
+    private void Export_CanExecute(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = SelectedView is { CanExport: true };
 
-    private void Export_Executed(object sender, ExecutedRoutedEventArgs e) => _tab?.StartExport(ExportKind.Tree);
+    private void Export_Executed(object sender, ExecutedRoutedEventArgs e) => SelectedView?.StartExport(ExportKind.Tree);
 
     /// <summary>Scans the command-line Scan Root, else reopens the last-used Volume's Index Stale, else shows the picker.</summary>
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
@@ -154,7 +159,7 @@ public partial class MainWindow : Window, ITabHost
                 StartScan(scan.ScanRootPath);
                 break;
             case LaunchPlan.ShowIndex index when _launch is not null:
-                ShowTab(index.ScanRoot, index.View).ShowStale(_launch, index.ScanRoot, index.View);
+                OpenTab(index.ScanRoot, index.View).ShowStale(_launch, index.ScanRoot, index.View);
                 break;
             default:
                 ShowPicker();
@@ -162,28 +167,103 @@ public partial class MainWindow : Window, ITabHost
         }
     }
 
-    /// <summary>Returns the Volume tab, creating it on the first Scan Root, and shows it in place of the picker.</summary>
-    private VolumeTabView ShowTab(ScanRoot root, TreeViewModel view)
+    /// <summary>The view of the selected tab; null while the "+" tab (the picker) is selected.</summary>
+    private VolumeTabView? SelectedView =>
+        _tabs.SelectedTab is { } tab && _open.TryGetValue(tab, out var open) ? open.View : null;
+
+    /// <summary>Shows <paramref name="root"/> in its Volume's tab (adding one if needed), selects the tab and returns its view.</summary>
+    private VolumeTabView OpenTab(ScanRoot root, TreeViewModel view) => _open[_tabs.Open(root, _ => view)].View;
+
+    /// <summary>Brings the strip's items and selection in line with <see cref="_tabs"/>, and Live Updates with the selected tab.</summary>
+    private void SyncTabStrip()
     {
-        if (_tab is null)
+        var wasPicking = ReferenceEquals(TabStrip.SelectedItem, AddTabItem);
+        _syncingTabs = true;
+        try
         {
-            _tab = new VolumeTabView(this, new VolumeTabViewModel(root, view, _pane));
-            TabHost.Content = _tab;
+            foreach (var closed in _open.Keys.Where(t => !_tabs.Tabs.Contains(t)).ToList())
+            {
+                TabStrip.Items.Remove(_open[closed].Item);
+                _open.Remove(closed);
+            }
+
+            for (var i = 0; i < _tabs.Tabs.Count; i++)
+            {
+                var tab = _tabs.Tabs[i];
+                if (!_open.TryGetValue(tab, out var open))
+                {
+                    var item = new TabItem { Header = tab, HeaderTemplate = (DataTemplate)TabStrip.FindResource("VolumeTabHeader"), Tag = tab };
+                    open = (new VolumeTabView(this, tab), item);
+                    item.Content = open.View;
+                    _open[tab] = open;
+                    TabStrip.Items.Insert(i, item);
+                }
+            }
+
+            TabStrip.SelectedItem = _tabs.SelectedTab is { } selected ? _open[selected].Item : AddTabItem;
+        }
+        finally
+        {
+            _syncingTabs = false;
         }
 
-        Picker.Visibility = Visibility.Collapsed;
-        TabHost.Visibility = Visibility.Visible;
-        return _tab;
+        UpdateLiveUpdatesAvailability();
+
+        // Landing on the "+" tab (say, after the last tab closed) lists the drives afresh; staying on it doesn't.
+        if (_tabs.SelectedTab is null && !wasPicking)
+        {
+            ReloadPicker();
+        }
+    }
+
+    private void TabStrip_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingTabs || !ReferenceEquals(e.OriginalSource, TabStrip))
+        {
+            return;
+        }
+
+        // The "+" tab shows the picker and leaves no Volume tab selected: Live Updates and Catch-up then have no target.
+        // Selecting nothing runs SyncTabStrip, which skips the picker reload because the strip is already on "+": do it here.
+        _tabs.SelectedTab = TabStrip.SelectedItem is TabItem { Tag: VolumeTabViewModel tab } ? tab : null;
+        if (_tabs.SelectedTab is null)
+        {
+            ReloadPicker();
+        }
+    }
+
+    private void CloseTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: VolumeTabViewModel tab })
+        {
+            _tabs.Close(tab);
+        }
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        _tab?.Shutdown();
+        foreach (var (view, _) in _open.Values)
+        {
+            view.Shutdown();
+        }
+
         base.OnClosing(e);
     }
 
-    /// <summary>Shows the Volume picker, listing the drives afresh.</summary>
+    /// <summary>Selects the "+" tab, which shows the picker, and lists the drives afresh.</summary>
     private void ShowPicker()
+    {
+        if (ReferenceEquals(TabStrip.SelectedItem, AddTabItem))
+        {
+            ReloadPicker();
+        }
+        else
+        {
+            TabStrip.SelectedItem = AddTabItem; // SelectionChanged reloads the picker
+        }
+    }
+
+    private void ReloadPicker()
     {
         if (_picker is null)
         {
@@ -192,8 +272,6 @@ public partial class MainWindow : Window, ITabHost
             Picker.DataContext = _picker;
         }
 
-        TabHost.Visibility = Visibility.Collapsed;
-        Picker.Visibility = Visibility.Visible;
         _picker.ReloadCommand.Execute(null);
     }
 
@@ -211,10 +289,10 @@ public partial class MainWindow : Window, ITabHost
         }
     }
 
-    /// <summary>Replaces the tab's tree with a live-filling Scan of <paramref name="root"/>.</summary>
+    /// <summary>Scans <paramref name="root"/> in its Volume's tab, adding and selecting the tab if the Volume has none.</summary>
     private void StartScan(ScanRoot root)
     {
         var view = new TreeViewModel();
-        ShowTab(root, view).StartScan(root, view);
+        OpenTab(root, view).StartScan(root, view);
     }
 }
