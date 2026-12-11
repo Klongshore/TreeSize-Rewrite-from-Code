@@ -79,6 +79,42 @@ public sealed class VolumeTabViewModelTests
     }
 
     [TestMethod]
+    public async Task given_a_scan_queued_behind_another_tab_when_its_turn_comes_then_queue_text_names_the_running_letter_and_clears()
+    {
+        var queue = new ScanQueue();
+        var c = new VolumeTabViewModel(RootOn(@"C:\", "System", "C"), new TreeViewModel(), queue: queue);
+        var d = new VolumeTabViewModel(RootOn(@"D:\", "Data", "D"), new TreeViewModel(), queue: queue);
+        var changed = new List<string?>();
+        d.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        var release = new TaskCompletionSource();
+
+        var running = queue.EnqueueAsync(c, _ => release.Task, CancellationToken.None);
+        var waiting = queue.EnqueueAsync(d, _ => Task.CompletedTask, CancellationToken.None);
+
+        Assert.IsNull(c.QueueText);
+        Assert.AreEqual("Waiting for C: to finish…", d.QueueText);
+        CollectionAssert.Contains(changed, nameof(VolumeTabViewModel.QueueText));
+        release.SetResult();
+        await Task.WhenAll(running, waiting);
+        Assert.IsNull(d.QueueText);
+    }
+
+    [TestMethod]
+    public void given_a_closed_tab_when_the_queue_changes_then_it_is_no_longer_notified()
+    {
+        var queue = new ScanQueue();
+        var tab = new VolumeTabViewModel(RootOn(@"C:\", "System"), new TreeViewModel(), queue: queue);
+        var raised = 0;
+        tab.PropertyChanged += (_, _) => raised++;
+        tab.Dispose();
+
+        _ = queue.EnqueueAsync(new object(), _ => Task.CompletedTask, CancellationToken.None);
+        _ = queue.EnqueueAsync(tab, _ => new TaskCompletionSource().Task, CancellationToken.None);
+
+        Assert.AreEqual(0, raised);
+    }
+
+    [TestMethod]
     public void given_a_tab_when_switched_then_root_and_view_are_replaced_and_pane_view_models_recreated()
     {
         var tab = Create();

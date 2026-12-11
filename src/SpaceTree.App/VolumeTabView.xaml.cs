@@ -158,7 +158,7 @@ internal sealed partial class VolumeTabView : UserControl
         var catchUp = _host.CatchUp is { } coordinator && coordinator.IsAvailableFor(root.Volume) && _host.CatchUpGate.TryBegin(throttled: false) ? coordinator : null;
         try
         {
-            await (catchUp?.UpdateStaleAsync(view, root, ct) ?? launch.UpdateAsync(view, root, ct));
+            await (catchUp?.UpdateStaleAsync(view, root, ct, _vm) ?? launch.UpdateAsync(view, root, ct, _vm));
         }
         finally
         {
@@ -262,7 +262,7 @@ internal sealed partial class VolumeTabView : UserControl
         try
         {
             // Fast Scan when running as administrator on local NTFS, otherwise Walk Scan.
-            await viewModel.ScanAsync(ChooseScanner(root), root);
+            await viewModel.ScanAsync(new QueuedScanner(_host.ScanQueue, _vm, ChooseScanner(root)), root);
         }
         catch (Exception ex)
         {
@@ -330,7 +330,7 @@ internal sealed partial class VolumeTabView : UserControl
         {
             // A new Scan, Change… or closing cancels the Catch-up, as it does a background Scan.
             var ct = _scans.Start();
-            var outcome = await catchUp.RunAsync(view, root, ct);
+            var outcome = await catchUp.RunAsync(view, root, ct, _vm);
             if (ct.IsCancellationRequested)
             {
                 return;
