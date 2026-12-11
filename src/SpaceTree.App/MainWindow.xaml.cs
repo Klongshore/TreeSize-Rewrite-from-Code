@@ -163,29 +163,32 @@ public partial class MainWindow : Window, ITabHost
             session = new SessionPlan([], null, _settingsStore.Load().OpenVolumes, fallback);
         }
 
-        if (session.Tabs.Count > 0 && _launch is not null)
+        // Opening the restored tabs raises TabsChanged for each: remember the tabs only once all are open (a half-open list
+        // would forget the rest), but before the updates start, which can take minutes.
+        _openTabs = new OpenTabsRecorder(_settingsStore, session.NotRestored);
+        var restored = session.Tabs.Count > 0 && _launch is not null ? OpenRestoredTabs(session) : [];
+        _tabs.TabsChanged += (_, _) => SaveOpenTabs();
+
+        if (restored.Count > 0 && _launch is not null)
         {
-            await RestoreTabsAsync(session, _launch);
-        }
-        else
-        {
-            switch (session.FallbackPlan)
-            {
-                case LaunchPlan.Scan scan:
-                    StartScan(scan.ScanRootPath);
-                    break;
-                case LaunchPlan.ShowIndex index when _launch is not null:
-                    _ = OpenTab(index.ScanRoot, index.View).ShowStale(_launch, index.ScanRoot, index.View);
-                    break;
-                default:
-                    ShowPicker();
-                    break;
-            }
+            SaveOpenTabs();
+            await UpdateRestoredTabsAsync(session, restored, _launch);
+            return;
         }
 
-        // From here on every change of the tabs is remembered (not while they are being restored: a half-open list would forget the rest).
-        _openTabs = new OpenTabsRecorder(_settingsStore, session.NotRestored);
-        _tabs.TabsChanged += (_, _) => SaveOpenTabs();
+        switch (session.FallbackPlan)
+        {
+            case LaunchPlan.Scan scan:
+                StartScan(scan.ScanRootPath);
+                break;
+            case LaunchPlan.ShowIndex index when _launch is not null:
+                _ = OpenTab(index.ScanRoot, index.View).ShowStale(_launch, index.ScanRoot, index.View);
+                break;
+            default:
+                ShowPicker();
+                break;
+        }
+
         SaveOpenTabs();
     }
 
@@ -203,14 +206,17 @@ public partial class MainWindow : Window, ITabHost
         }
     }
 
-    /// <summary>
-    /// Opens every restored tab showing its Stale Index, selects the remembered one, then updates them one at a time: the
-    /// selected tab first, then left to right (each waits in the Scan queue if it needs a Scan).
-    /// </summary>
-    private async Task RestoreTabsAsync(SessionPlan session, LaunchCoordinator launch)
+    /// <summary>Opens every restored tab showing its Stale Index and selects the remembered one.</summary>
+    private List<(RestoredTab Restored, VolumeTabViewModel Tab)> OpenRestoredTabs(SessionPlan session)
     {
         var tabs = session.Tabs.Select(restored => (Restored: restored, Tab: _tabs.Open(restored.ScanRoot, restored.View))).ToList();
         _tabs.SelectedTab = tabs.First(t => t.Restored.ScanRoot.Volume.IndexKey == session.SelectedIndexKey).Tab;
+        return tabs;
+    }
+
+    /// <summary>Updates the restored tabs one at a time: the selected tab first, then left to right (each waits in the Scan queue if it needs a Scan).</summary>
+    private async Task UpdateRestoredTabsAsync(SessionPlan session, List<(RestoredTab Restored, VolumeTabViewModel Tab)> tabs, LaunchCoordinator launch)
+    {
         foreach (var restored in session.UpdateOrder)
         {
             var tab = tabs.First(t => t.Restored == restored).Tab;
