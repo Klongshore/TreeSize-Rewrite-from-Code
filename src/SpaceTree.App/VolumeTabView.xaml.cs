@@ -144,7 +144,7 @@ internal sealed partial class VolumeTabView : UserControl
     private void RestartAsAdministrator_Click(object sender, RoutedEventArgs e) => _host.RestartAsAdministrator(_vm.ScanRoot);
 
     /// <summary>Shows an Index's tree, marked Stale, while a background Scan of the same Scan Root builds the tree that replaces it.</summary>
-    public async void ShowStale(LaunchCoordinator launch, ScanRoot root, TreeViewModel view)
+    public async Task ShowStale(LaunchCoordinator launch, ScanRoot root, TreeViewModel view)
     {
         var ct = _scans.Start();
         ShowTree(root);

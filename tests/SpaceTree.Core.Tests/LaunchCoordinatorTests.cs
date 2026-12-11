@@ -390,4 +390,149 @@ public sealed class LaunchCoordinatorTests
         Assert.IsFalse(await CreateCoordinator().SaveRefreshedAsync(view, root));
         Assert.IsNull(IndexedNames(UsbKey));
     }
+
+    // ---- Restoring the tabs of the last session ----
+
+    private const string DataKey = "NTFS-DA7A";
+    private static readonly VolumeInfo DataDrive = new(@"D:\", "Data", "NTFS", VolumeKind.Fixed, 0, 0, DataKey);
+
+    private void ThreeVolumesWithIndexes()
+    {
+        _volumes.Setup(v => v.GetVolumes()).Returns([SystemDrive, DataDrive, UsbAtE]);
+        SaveIndex("NTFS-C0FFEE", @"C:\", Folder(1, 0, @"C:\"), File(2, 1, "c.bin", 1));
+        SaveIndex(DataKey, @"D:\", Folder(1, 0, @"D:\"), File(2, 1, "d.bin", 1));
+        SaveIndex(UsbKey, @"E:\Photos", PhotosRecords());
+    }
+
+    private static AppSettings Saved(string? selected, params (string Key, string Path)[] volumes) =>
+        new() { OpenVolumes = [.. volumes.Select(v => new OpenVolume(v.Key, v.Path))], SelectedIndexKey = selected };
+
+    [TestMethod]
+    public void given_saved_tabs_when_session_is_planned_then_they_are_restored_stale_in_saved_order()
+    {
+        ThreeVolumesWithIndexes();
+
+        var plan = CreateCoordinator().PlanSession(Saved(UsbKey, (UsbKey, @"E:\Photos"), ("NTFS-C0FFEE", @"C:\")), null);
+
+        CollectionAssert.AreEqual(new[] { @"E:\Photos", @"C:\" }, plan.Tabs.Select(t => t.ScanRoot.Path).ToArray());
+        Assert.IsTrue(plan.Tabs.All(t => t.View.IsStale));
+        Assert.AreEqual(UsbKey, plan.Tabs[0].Header.IndexKey);
+        Assert.IsNull(plan.FallbackPlan);
+        Assert.IsEmpty(plan.NotRestored);
+    }
+
+    [TestMethod]
+    public void given_remembered_tab_when_session_is_planned_then_it_is_selected_else_the_first()
+    {
+        ThreeVolumesWithIndexes();
+        var saved = new[] { (UsbKey, @"E:\Photos"), ("NTFS-C0FFEE", @"C:\") };
+
+        Assert.AreEqual("NTFS-C0FFEE", CreateCoordinator().PlanSession(Saved("NTFS-C0FFEE", saved), null).SelectedIndexKey);
+        Assert.AreEqual(UsbKey, CreateCoordinator().PlanSession(Saved(DataKey, saved), null).SelectedIndexKey);
+        Assert.AreEqual(UsbKey, CreateCoordinator().PlanSession(Saved(null, saved), null).SelectedIndexKey);
+    }
+
+    [TestMethod]
+    public void given_a_missing_volume_when_session_is_planned_then_it_is_skipped_but_remembered()
+    {
+        ThreeVolumesWithIndexes();
+        _volumes.Setup(v => v.GetVolumes()).Returns([SystemDrive]);
+
+        var plan = CreateCoordinator().PlanSession(Saved(UsbKey, (UsbKey, @"E:\Photos"), ("NTFS-C0FFEE", @"C:\")), null);
+
+        CollectionAssert.AreEqual(new[] { @"C:\" }, plan.Tabs.Select(t => t.ScanRoot.Path).ToArray());
+        Assert.AreEqual("NTFS-C0FFEE", plan.SelectedIndexKey);
+        CollectionAssert.AreEqual(new[] { new OpenVolume(UsbKey, @"E:\Photos") }, plan.NotRestored.ToArray());
+    }
+
+    [TestMethod]
+    public void given_a_missing_or_bad_index_when_session_is_planned_then_that_tab_is_skipped()
+    {
+        ThreeVolumesWithIndexes();
+        System.IO.File.WriteAllText(Directory.GetFiles(_folder, "*" + DataKey + "*", SearchOption.AllDirectories).First(), "not an index");
+
+        var plan = CreateCoordinator().PlanSession(
+            Saved(null, ("NTFS-C0FFEE", @"C:\"), (DataKey, @"D:\"), ("NTFS-NOINDEX", @"F:\")), null);
+
+        CollectionAssert.AreEqual(new[] { @"C:\" }, plan.Tabs.Select(t => t.ScanRoot.Path).ToArray());
+        CollectionAssert.AreEquivalent(new[] { DataKey, "NTFS-NOINDEX" }, plan.NotRestored.Select(o => o.IndexKey).ToArray());
+    }
+
+    [TestMethod]
+    public void given_a_volume_back_under_another_letter_when_session_is_planned_then_the_scan_root_follows()
+    {
+        SaveIndex(UsbKey, @"E:\Photos", PhotosRecords());
+        _volumes.Setup(v => v.GetVolumes()).Returns([SystemDrive, UsbAtF]);
+
+        var plan = CreateCoordinator().PlanSession(Saved(UsbKey, (UsbKey, @"E:\Photos")), null);
+
+        Assert.AreEqual(@"F:\Photos", plan.Tabs.Single().ScanRoot.Path);
+        Assert.AreEqual(@"F:\Photos", plan.Tabs.Single().View.Rows[0].Name);
+    }
+
+    [TestMethod]
+    public void given_nothing_restorable_when_session_is_planned_then_it_falls_back_to_the_most_recent_index_or_the_picker()
+    {
+        SaveIndex(UsbKey, @"E:\Photos", PhotosRecords());
+
+        var withIndex = CreateCoordinator().PlanSession(Saved(null, ("NTFS-GONE", @"Z:\")), null);
+        _volumes.Setup(v => v.GetVolumes()).Returns([SystemDrive]);
+        var withoutIndex = CreateCoordinator().PlanSession(new AppSettings(), null);
+
+        Assert.IsEmpty(withIndex.Tabs);
+        Assert.IsInstanceOfType<LaunchPlan.ShowIndex>(withIndex.FallbackPlan);
+        Assert.IsInstanceOfType<LaunchPlan.ShowPicker>(withoutIndex.FallbackPlan);
+    }
+
+    [TestMethod]
+    public void given_a_scan_root_argument_when_session_is_planned_then_nothing_is_restored_and_the_saved_tabs_are_kept()
+    {
+        ThreeVolumesWithIndexes();
+
+        var plan = CreateCoordinator().PlanSession(Saved(UsbKey, (UsbKey, @"E:\Photos")), @"D:\Work");
+
+        Assert.IsEmpty(plan.Tabs);
+        Assert.AreEqual(new LaunchPlan.Scan(@"D:\Work"), plan.FallbackPlan);
+        Assert.HasCount(1, plan.NotRestored);
+    }
+
+    [TestMethod]
+    public void given_an_old_index_when_session_is_planned_then_it_is_deleted_and_not_restored()
+    {
+        ThreeVolumesWithIndexes();
+        _now = Start.AddDays(91);
+        SaveIndex(UsbKey, @"E:\Photos", PhotosRecords());
+        _now = Start.AddDays(92);
+
+        var plan = CreateCoordinator().PlanSession(Saved(null, ("NTFS-C0FFEE", @"C:\"), (UsbKey, @"E:\Photos")), null);
+
+        CollectionAssert.AreEqual(new[] { @"E:\Photos" }, plan.Tabs.Select(t => t.ScanRoot.Path).ToArray());
+        Assert.IsNull(IndexedNames("NTFS-C0FFEE"));
+    }
+
+    [TestMethod]
+    public async Task given_restored_tabs_when_they_are_updated_in_order_then_the_selected_one_goes_first_then_left_to_right()
+    {
+        ThreeVolumesWithIndexes();
+        var queue = new ScanQueue();
+        var ran = new List<string>();
+        _scanner.Setup(s => s.ScanAsync(It.IsAny<ScanRoot>(), It.IsAny<IItemSink>(), It.IsAny<IProgress<ScanProgress>?>(), It.IsAny<CancellationToken>()))
+            .Returns((ScanRoot root, IItemSink sink, IProgress<ScanProgress>? _, CancellationToken _) =>
+            {
+                Assert.AreEqual(root.Path, ((RestoredTab)queue.RunningOwner!).ScanRoot.Path);
+                ran.Add(root.Path);
+                sink.Add(Folder(1, 0, root.Path));
+                return Task.FromResult(new ScanOutcome(ScanKind.Walk, Completed: true, null));
+            });
+        var coordinator = new LaunchCoordinator(_store, _volumes.Object, _ => _scanner.Object, _clock.Object, queue);
+        var plan = coordinator.PlanSession(Saved(UsbKey, ("NTFS-C0FFEE", @"C:\"), (DataKey, @"D:\"), (UsbKey, @"E:\Photos")), null);
+
+        foreach (var tab in plan.UpdateOrder)
+        {
+            await coordinator.UpdateAsync(tab.View, tab.ScanRoot, CancellationToken.None, tab);
+        }
+
+        CollectionAssert.AreEqual(new[] { @"E:\Photos", @"C:\", @"D:\" }, ran);
+        Assert.IsTrue(plan.Tabs.All(t => !t.View.IsStale));
+    }
 }
