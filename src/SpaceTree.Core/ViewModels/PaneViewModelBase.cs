@@ -57,7 +57,7 @@ public abstract class PaneViewModelBase : ObservableObject, IDisposable
     /// <summary>Computes the tab's result from the tree now, and clears <see cref="IsDirty"/>.</summary>
     public abstract void Recompute();
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         _disposed = true;
         Tree.TreeChanged -= Tree_TreeChanged;

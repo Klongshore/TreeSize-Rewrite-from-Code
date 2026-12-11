@@ -6,6 +6,21 @@
         <local:HexToBrushConverter x:Key="HexToBrush" />
     </UserControl.Resources>
     <DockPanel>
+        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Breadcrumb}" Margin="0,0,0,6"
+                      AutomationProperties.Name="Treemap breadcrumb">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="{Binding Name}" Padding="6,2" Margin="0,0,4,0" Click="Crumb_Click" />
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <ItemsControl DockPanel.Dock="Bottom" ItemsSource="{Binding Legend}" Margin="0,6,0,0"
                       AutomationProperties.Name="Treemap legend">
             <ItemsControl.ItemsPanel>
@@ -15,7 +30,18 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,12,2">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,12,2" MouseLeftButtonUp="Legend_Click">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Cursor" Value="Hand" />
+                                <Style.Triggers>
+                                    <!-- "Other" isn't clickable. -->
+                                    <DataTrigger Binding="{Binding Key}" Value="{x:Null}">
+                                        <Setter Property="Cursor" Value="Arrow" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
                         <Border Width="12" Height="12" CornerRadius="2" Margin="0,0,5,0" VerticalAlignment="Center"
                                 Background="{Binding ColourHex, Converter={StaticResource HexToBrush}}"
                                 BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1" />
@@ -26,6 +52,6 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <local:TreemapControl HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+        <local:TreemapControl x:Name="Surface" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
     </DockPanel>
 </UserControl>
