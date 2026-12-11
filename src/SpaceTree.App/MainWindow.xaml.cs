@@ -177,6 +177,7 @@ public partial class MainWindow : Window, ITabHost
     /// <summary>Brings the strip's items and selection in line with <see cref="_tabs"/>, and Live Updates with the selected tab.</summary>
     private void SyncTabStrip()
     {
+        var wasPicking = ReferenceEquals(TabStrip.SelectedItem, AddTabItem);
         _syncingTabs = true;
         try
         {
@@ -207,9 +208,11 @@ public partial class MainWindow : Window, ITabHost
         }
 
         UpdateLiveUpdatesAvailability();
-        if (_tabs.SelectedTab is null)
+
+        // Landing on the "+" tab (say, after the last tab closed) lists the drives afresh; staying on it doesn't.
+        if (_tabs.SelectedTab is null && !wasPicking)
         {
-            ShowPicker();
+            ReloadPicker();
         }
     }
 
@@ -221,8 +224,12 @@ public partial class MainWindow : Window, ITabHost
         }
 
         // The "+" tab shows the picker and leaves no Volume tab selected: Live Updates and Catch-up then have no target.
-        // Selecting nothing runs SyncTabStrip, which loads the picker.
+        // Selecting nothing runs SyncTabStrip, which skips the picker reload because the strip is already on "+": do it here.
         _tabs.SelectedTab = TabStrip.SelectedItem is TabItem { Tag: VolumeTabViewModel tab } ? tab : null;
+        if (_tabs.SelectedTab is null)
+        {
+            ReloadPicker();
+        }
     }
 
     private void CloseTab_Click(object sender, RoutedEventArgs e)
@@ -243,21 +250,26 @@ public partial class MainWindow : Window, ITabHost
         base.OnClosing(e);
     }
 
-    /// <summary>Selects the "+" tab and lists the drives afresh.</summary>
+    /// <summary>Selects the "+" tab, which shows the picker, and lists the drives afresh.</summary>
     private void ShowPicker()
+    {
+        if (ReferenceEquals(TabStrip.SelectedItem, AddTabItem))
+        {
+            ReloadPicker();
+        }
+        else
+        {
+            TabStrip.SelectedItem = AddTabItem; // SelectionChanged reloads the picker
+        }
+    }
+
+    private void ReloadPicker()
     {
         if (_picker is null)
         {
             _picker = new VolumePickerViewModel(_volumes);
             _picker.ScanRootChosen += (_, root) => StartScan(root);
             Picker.DataContext = _picker;
-        }
-
-        if (!ReferenceEquals(TabStrip.SelectedItem, AddTabItem))
-        {
-            // The strip's SelectionChanged runs ShowPicker again, now with the "+" tab selected.
-            TabStrip.SelectedItem = AddTabItem;
-            return;
         }
 
         _picker.ReloadCommand.Execute(null);
