@@ -47,16 +47,75 @@ public sealed class LaunchCoordinator
     public LaunchPlan Plan(string? scanRootArgument)
     {
         _indexes.DeleteOlderThan(IndexLifetime);
+        return PlanCore(scanRootArgument);
+    }
+
+    /// <summary>
+    /// Deletes old Indexes, then decides what to show at launch: with a Scan Root argument just that (no restore); else every
+    /// <see cref="AppSettings.OpenVolumes"/> entry whose Volume is present and whose Index loads, as a Stale view, in the saved
+    /// order; else, when none could be restored, what <see cref="Plan"/> decides with no argument. Reads the disk: call it off
+    /// the UI thread.
+    /// </summary>
+    public SessionPlan PlanSession(AppSettings settings, string? scanRootArgument)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _indexes.DeleteOlderThan(IndexLifetime);
+        if (scanRootArgument is not null)
+        {
+            // Nothing is restored, but the saved Volumes stay remembered.
+            return new SessionPlan([], null, settings.OpenVolumes, PlanCore(scanRootArgument));
+        }
+
+        var restored = new List<RestoredTab>();
+        var notRestored = new List<OpenVolume>();
+        IReadOnlyList<VolumeInfo>? present = null;
+        foreach (var open in settings.OpenVolumes)
+        {
+            present ??= _volumes.GetVolumes();
+            var tab = restored.Any(r => r.ScanRoot.Volume.IndexKey == open.IndexKey)
+                ? null
+                : Restore(open.IndexKey, present.FirstOrDefault(v => v.IndexKey == open.IndexKey));
+            if (tab is not null)
+            {
+                restored.Add(tab);
+            }
+            else if (!notRestored.Any(n => n.IndexKey == open.IndexKey) && restored.All(r => r.ScanRoot.Volume.IndexKey != open.IndexKey))
+            {
+                notRestored.Add(open);
+            }
+        }
+
+        if (restored.Count == 0)
+        {
+            return new SessionPlan([], null, notRestored, PlanCore(null));
+        }
+
+        var selected = restored.Any(r => r.ScanRoot.Volume.IndexKey == settings.SelectedIndexKey)
+            ? settings.SelectedIndexKey
+            : restored[0].ScanRoot.Volume.IndexKey;
+        return new SessionPlan(restored, selected, notRestored, null);
+    }
+
+    private LaunchPlan PlanCore(string? scanRootArgument)
+    {
         if (scanRootArgument is not null)
         {
             return new LaunchPlan.Scan(scanRootArgument);
         }
 
-        if (_indexes.GetMostRecent() is not { } indexKey
-            || _volumes.GetVolumes().FirstOrDefault(v => v.IndexKey == indexKey) is not { } volume
-            || !_indexes.TryLoad(indexKey, out var tree, out var header))
+        return _indexes.GetMostRecent() is { } indexKey
+            && _volumes.GetVolumes().FirstOrDefault(v => v.IndexKey == indexKey) is { } volume
+            && Restore(indexKey, volume) is { } tab
+            ? new LaunchPlan.ShowIndex(tab.ScanRoot, tab.View)
+            : new LaunchPlan.ShowPicker();
+    }
+
+    /// <summary>The Index of a present Volume as a Stale view; null when the Volume is absent or its Index is missing or bad.</summary>
+    private RestoredTab? Restore(string indexKey, VolumeInfo? volume)
+    {
+        if (volume is null || !_indexes.TryLoad(indexKey, out var tree, out var header))
         {
-            return new LaunchPlan.ShowPicker();
+            return null;
         }
 
         var scanRootPath = OnVolume(header.ScanRootPath, volume);
@@ -68,7 +127,7 @@ public sealed class LaunchCoordinator
 
         var view = new TreeViewModel(tree);
         view.MarkStale(TimeZoneInfo.ConvertTime(new DateTimeOffset(header.ScannedAtUtc), _time.LocalTimeZone));
-        return new LaunchPlan.ShowIndex(new ScanRoot(scanRootPath, volume), view);
+        return new RestoredTab(new ScanRoot(scanRootPath, volume), view, header);
     }
 
     /// <summary>

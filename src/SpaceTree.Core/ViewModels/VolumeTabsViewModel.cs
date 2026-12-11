@@ -51,7 +51,14 @@ public sealed class VolumeTabsViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(createView);
-        var view = createView(root);
+        return Open(root, createView(root));
+    }
+
+    /// <summary>As <see cref="Open(ScanRoot, Func{ScanRoot, TreeViewModel})"/>, for a tree that is already loaded (a restored Index).</summary>
+    public VolumeTabViewModel Open(ScanRoot root, TreeViewModel view)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(view);
         var tab = Tabs.FirstOrDefault(t => string.Equals(t.IndexKey, root.Volume.IndexKey, StringComparison.Ordinal));
         if (tab is null)
         {

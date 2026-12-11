@@ -98,9 +98,12 @@ public partial class MainWindow : Window, ITabHost
     private static string IndexFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppInfo.Name, "Indexes");
 
-    /// <summary>The pane saves its own copy of the settings: keep the Live updates choice, which it doesn't know about.</summary>
-    private void SavePaneSettings(AppSettings settings) =>
-        SaveSettings(settings with { LiveUpdates = _liveUpdates.IsEnabled });
+    /// <summary>The pane saves its own copy of the settings: keep the Live updates choice and the open tabs, which it doesn't know about.</summary>
+    private void SavePaneSettings(AppSettings settings)
+    {
+        var current = _settingsStore.Load();
+        SaveSettings(settings with { LiveUpdates = _liveUpdates.IsEnabled, OpenVolumes = current.OpenVolumes, SelectedIndexKey = current.SelectedIndexKey });
+    }
 
     /// <summary>Remembering the settings is a courtesy: a folder that can't be written to must not break the app.</summary>
     private void SaveSettings(AppSettings settings)
@@ -133,40 +136,94 @@ public partial class MainWindow : Window, ITabHost
 
     private void Export_Executed(object sender, ExecutedRoutedEventArgs e) => SelectedView?.StartExport(ExportKind.Tree);
 
-    /// <summary>Scans the command-line Scan Root, else reopens the last-used Volume's Index Stale, else shows the picker.</summary>
+    /// <summary>
+    /// Scans the command-line Scan Root, else reopens the tabs of the last session (Stale) and updates them one after another,
+    /// else reopens the last-used Volume's Index Stale, else shows the picker.
+    /// </summary>
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         var scanRootPath = ScanRootArgument.Parse(Environment.GetCommandLineArgs()[1..]);
-        LaunchPlan plan;
+        SessionPlan session;
         try
         {
             // Loading an Index and listing the Volumes read the disk: keep the window responsive meanwhile.
-            plan = await Task.Run(() =>
+            session = await Task.Run(() =>
             {
                 var indexes = new IndexStore(IndexFolder, TimeProvider.System);
                 _launch = new LaunchCoordinator(indexes, _volumes, root => _coordinator.ChooseScanner(root.Volume), TimeProvider.System, _scanQueue);
                 _catchUp = new CatchUpCoordinator(indexes, NtfsChangeJournal.TryOpen, _launch, _coordinator.IsAdministrator);
-                return _launch.Plan(scanRootPath);
+                return _launch.PlanSession(_settingsStore.Load(), scanRootPath);
             });
             UpdateLiveUpdatesAvailability();
         }
         catch (Exception)
         {
             // No Index folder or no readable Index: launch as if there had never been one.
-            plan = scanRootPath is null ? new LaunchPlan.ShowPicker() : new LaunchPlan.Scan(scanRootPath);
+            LaunchPlan fallback = scanRootPath is null ? new LaunchPlan.ShowPicker() : new LaunchPlan.Scan(scanRootPath);
+            session = new SessionPlan([], null, _settingsStore.Load().OpenVolumes, fallback);
         }
 
-        switch (plan)
+        // Opening the restored tabs raises TabsChanged for each: remember the tabs only once all are open (a half-open list
+        // would forget the rest), but before the updates start, which can take minutes.
+        _openTabs = new OpenTabsRecorder(_settingsStore, session.NotRestored);
+        var restored = session.Tabs.Count > 0 && _launch is not null ? OpenRestoredTabs(session) : [];
+        _tabs.TabsChanged += (_, _) => SaveOpenTabs();
+
+        if (restored.Count > 0 && _launch is not null)
+        {
+            SaveOpenTabs();
+            await UpdateRestoredTabsAsync(session, restored, _launch);
+            return;
+        }
+
+        switch (session.FallbackPlan)
         {
             case LaunchPlan.Scan scan:
                 StartScan(scan.ScanRootPath);
                 break;
             case LaunchPlan.ShowIndex index when _launch is not null:
-                OpenTab(index.ScanRoot, index.View).ShowStale(_launch, index.ScanRoot, index.View);
+                _ = OpenTab(index.ScanRoot, index.View).ShowStale(_launch, index.ScanRoot, index.View);
                 break;
             default:
                 ShowPicker();
                 break;
+        }
+
+        SaveOpenTabs();
+    }
+
+    private OpenTabsRecorder? _openTabs;
+
+    private void SaveOpenTabs()
+    {
+        try
+        {
+            _openTabs?.Save(_tabs);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Debug.WriteLine($"Open tabs not saved: {ex.Message}");
+        }
+    }
+
+    /// <summary>Opens every restored tab showing its Stale Index and selects the remembered one.</summary>
+    private List<(RestoredTab Restored, VolumeTabViewModel Tab)> OpenRestoredTabs(SessionPlan session)
+    {
+        var tabs = session.Tabs.Select(restored => (Restored: restored, Tab: _tabs.Open(restored.ScanRoot, restored.View))).ToList();
+        _tabs.SelectedTab = tabs.First(t => t.Restored.ScanRoot.Volume.IndexKey == session.SelectedIndexKey).Tab;
+        return tabs;
+    }
+
+    /// <summary>Updates the restored tabs one at a time: the selected tab first, then left to right (each waits in the Scan queue if it needs a Scan).</summary>
+    private async Task UpdateRestoredTabsAsync(SessionPlan session, List<(RestoredTab Restored, VolumeTabViewModel Tab)> tabs, LaunchCoordinator launch)
+    {
+        foreach (var restored in session.UpdateOrder)
+        {
+            var tab = tabs.First(t => t.Restored == restored).Tab;
+            if (_open.TryGetValue(tab, out var open))
+            {
+                await open.View.ShowStale(launch, restored.ScanRoot, restored.View);
+            }
         }
     }
 
