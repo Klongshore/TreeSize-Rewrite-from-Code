@@ -37,9 +37,10 @@ internal interface ITabHost
     /// <summary>What Refresh does on a Volume a Catch-up keeps current: catch up the whole Volume. Null elsewhere (a folder Walk Scan).</summary>
     Func<Task>? RefreshVolumeFor(ScanRoot root);
 
-    /// <summary>The tab now shows <paramref name="root"/>.</summary>
-    void RootShown(ScanRoot root);
+    /// <summary>A tab now shows another Scan Root: Live Updates follow the selected tab's Volume.</summary>
+    void RootShown();
 
+    /// <summary>Selects the "+" tab, which shows the Volume picker.</summary>
     void ShowPicker();
 
     /// <summary>Relaunches elevated with <paramref name="root"/> and closes the window.</summary>

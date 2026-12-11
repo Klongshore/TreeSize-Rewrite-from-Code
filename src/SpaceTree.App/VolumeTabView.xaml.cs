@@ -42,14 +42,17 @@ internal sealed partial class VolumeTabView : UserControl
         _vm = viewModel;
         InitializeComponent();
         DataContext = viewModel;
+
+        // Live Updates tick for the selected tab only, so only that tab (the one on screen) shows the indicator.
         _host.LiveUpdates.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(LiveUpdates.IsTicking))
             {
-                LiveIndicator.Visibility = _host.LiveUpdates.IsTicking ? Visibility.Visible : Visibility.Collapsed;
+                ShowLiveIndicator();
             }
         };
-        LiveIndicator.Visibility = _host.LiveUpdates.IsTicking ? Visibility.Visible : Visibility.Collapsed;
+        IsVisibleChanged += (_, _) => ShowLiveIndicator();
+        ShowLiveIndicator();
         HookGridContextMenu();
 
         ViewPane.DataContext = _host.Pane;
@@ -82,6 +85,9 @@ internal sealed partial class VolumeTabView : UserControl
     }
 
     private TreeViewModel ViewModel => _vm.View;
+
+    private void ShowLiveIndicator() =>
+        LiveIndicator.Visibility = IsVisible && _host.LiveUpdates.IsTicking ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Registers the pane's tabs, so the View menu knows its pane has views before the first tab exists.</summary>
     public static void RegisterPaneTabs(ViewPaneViewModel pane)
@@ -220,7 +226,7 @@ internal sealed partial class VolumeTabView : UserControl
     private void ShowTree(ScanRoot root)
     {
         _shownRoot = root;
-        _host.RootShown(root);
+        _host.RootShown();
         ScanRootText.Text = root.Path;
         StatusText.Text = "";
     }
@@ -233,13 +239,8 @@ internal sealed partial class VolumeTabView : UserControl
         ViewModel?.CancelRefreshes();
     }
 
-    /// <summary>Back to the picker; the tree can't be returned to, so a running Scan is cancelled.</summary>
-    private void Change_Click(object sender, RoutedEventArgs e)
-    {
-        _scans.Cancel();
-        ViewModel?.CancelRefreshes();
-        _host.ShowPicker();
-    }
+    /// <summary>Opens the picker in the "+" tab; this tab keeps its tree and Scan until a pick on this Volume replaces them.</summary>
+    private void Change_Click(object sender, RoutedEventArgs e) => _host.ShowPicker();
 
     /// <summary>
     /// Cancels any running Scan and replaces the tree with a live-filling Scan of <paramref name="root"/>,
